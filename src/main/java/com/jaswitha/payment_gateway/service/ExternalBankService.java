@@ -7,9 +7,10 @@ public class ExternalBankService {
 
     public void processPayment() {
 
-        // Simulate 50% external system failure
-        if (Math.random() < 0.5) {
-            throw new RuntimeException("External ledger system unavailable");
+        // Simulate external system instability
+        if (Math.random() < 0.3) {
+            throw new RuntimeException(
+                    "External ledger system unavailable");
         }
     }
 }
