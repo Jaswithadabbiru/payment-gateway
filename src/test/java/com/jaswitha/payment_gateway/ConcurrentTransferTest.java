@@ -186,4 +186,31 @@ class ConcurrentTransferTest {
         counts(0);
         verifyNoInteractions(bank);
     }
+
+    @Test
+    void staleWorkerCannotReverseNewerSettlement() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        when(bank.submit(any())).thenAnswer(call -> {
+            entered.countDown();
+            if (!release.await(15,TimeUnit.SECONDS)) throw new AssertionError("Timeout");
+            return DECLINED;
+        });
+        when(bank.lookup(any())).thenReturn(ACCEPTED);
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            var original = pool.submit(() -> post(payment(key,"25")));
+            assertThat(entered.await(10,TimeUnit.SECONDS)).isTrue();
+            UUID id = sql.queryForObject("SELECT payment_id FROM transfer_requests WHERE sender_id=?",UUID.class,a);
+            sql.update("UPDATE payment_outbox SET due_at=now() WHERE payment_id=?",id);
+            worker.dispatch(id);
+            release.countDown();
+            assertThat(original.get(10,TimeUnit.SECONDS)).isEqualTo(200);
+            balances("75","75");
+            counts(1);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+    }
 }

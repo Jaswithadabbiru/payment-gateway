@@ -135,4 +135,23 @@ class LifecycleIntegrationTest {
         worker.dispatch(id);
         check(id,"SUCCEEDED",75,0,2,0);
     }
+
+    @Test
+    void settlementFailureRollsBackFirstLegAndRecoversFromBank() {
+        UUID id = reserve();
+        // A temporary test-only rule rejects the second ledger write for this fixture.
+        db.execute("ALTER TABLE transactions ADD CONSTRAINT test_credit_failure CHECK "
+                + "(account_id <> " + b + " OR type <> 'CREDIT')");
+        try {
+            assertThatThrownBy(() -> worker.dispatch(id))
+                    .hasStackTraceContaining("test_credit_failure");
+            assertThat(bank.lookup(order(id))).isEqualTo(ACCEPTED);
+            check(id,"PENDING",100,25,0,1);
+        } finally {
+            db.execute("ALTER TABLE transactions DROP CONSTRAINT test_credit_failure");
+        }
+        db.update("UPDATE payment_outbox SET due_at=now() WHERE payment_id=?",id);
+        worker.dispatch(id);
+        check(id,"SUCCEEDED",75,0,2,0);
+    }
 }

@@ -45,3 +45,8 @@ CREATE TABLE funding_credits (
     currency varchar(3) NOT NULL,
     credited_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE funding_receipts ADD UNIQUE(reference,account_id,amount,currency);
+ALTER TABLE funding_credits ADD CONSTRAINT credit_matches_receipt
+    FOREIGN KEY (reference,account_id,amount,currency)
+    REFERENCES funding_receipts(reference,account_id,amount,currency);
