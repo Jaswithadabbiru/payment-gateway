@@ -3,8 +3,31 @@ spring:
     url: jdbc:postgresql://localhost:5432/kinexys
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+      minimum-idle: ${DB_POOL_SIZE:10}
+      pool-name: gateway
+      connection-timeout: 3000
+      validation-timeout: 1000
+      data-source-properties:
+        connectTimeout: 3
+        socketTimeout: 10
 
   jpa:
     hibernate:
-      ddl-auto: create
-    show-sql: true
+      ddl-auto: validate
+    open-in-view: false
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+      accept-float-as-int: false
+
+payments:
+  provider:
+    workers: 4
+    timeout-ms: 2000
+    open-ms: 15000
+  limits:
+    credentials: 20
+    writes: 60
+    reads: 180
