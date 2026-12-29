@@ -13,6 +13,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 @Service
 @RequiredArgsConstructor
@@ -20,7 +21,7 @@ import java.util.UUID;
 public class PaymentWorker {
     private final JdbcTemplate db;
     private final TransactionTemplate tx;
-    private final ExternalBankService bank;
+    private final ProviderGuard guard;
     private final AccountRepository accounts;
     private final TransactionRepository ledger;
     private static final int MAX_ATTEMPTS = 5;
@@ -54,33 +55,34 @@ public class PaymentWorker {
                         rs.getInt(6),rs.getLong(7),rs.getString(8)),id).stream().findFirst();
         if (job.isEmpty()) return;
         Job j = job.get();
-        Outcome outcome;
-        try {
-            // After any uncertain attempt, consult the provider before submitting again.
-            outcome = j.attempt() == 1 ? Outcome.ABSENT : bank.lookup(j.order());
-            if (outcome == Outcome.ABSENT && j.attempt() <= MAX_ATTEMPTS) {
-                outcome = bank.submit(j.order());
-            }
-        } catch (RuntimeException e) {
-            outcome = Outcome.UNKNOWN;
-        }
-        Outcome decision = outcome;
-        tx.executeWithoutResult(ignored -> finish(j, decision));
+        var result = guard.execute(j.order(), j.attempt() > 1, j.attempt() <= MAX_ATTEMPTS);
+        tx.executeWithoutResult(ignored -> finish(j, result));
     }
 
-    private void finish(Job j, Outcome outcome) {
+    static int retryDelayMs(int attempt) {
+        int ceiling = 1000 << Math.clamp(attempt, 1, MAX_ATTEMPTS);
+        return ThreadLocalRandom.current().nextInt(ceiling / 2, ceiling + 1);
+    }
+
+    private void finish(Job j, ProviderGuard.Result result) {
+        Outcome outcome = result.outcome();
         Order order = j.order();
         // Fencing prevents a stale worker overwriting a newer decision.
         if (db.queryForList("""
                 SELECT 1 FROM payment_outbox WHERE payment_id=? AND lease=? FOR UPDATE
                 """, Integer.class,order.id(),j.lease()).isEmpty()) return;
         if (outcome != Outcome.ACCEPTED && outcome != Outcome.DECLINED) {
-            boolean review = j.attempt() >= MAX_ATTEMPTS;
-            int delay = review ? 300 : 1 << j.attempt();
+            // No provider call was started on local rejection. Preserve the submission budget.
+            int attempts = result.deferred() ? j.attempt() - 1 : j.attempt();
+            if (result.reason() == ProviderGuard.Reason.INVALID || result.reason() == ProviderGuard.Reason.UNRESOLVED) {
+                attempts = Math.max(MAX_ATTEMPTS, attempts);
+            }
+            boolean review = attempts >= MAX_ATTEMPTS;
+            int delay = review ? 300_000 : retryDelayMs(attempts);
             db.update("""
-                    UPDATE payment_outbox SET lease=NULL,due_at=now()+make_interval(secs => ?),
-                    last_error='UNCONFIRMED' WHERE payment_id=?
-                    """,delay,order.id());
+                    UPDATE payment_outbox SET lease=NULL,due_at=now()+? * interval '1 millisecond',
+                    last_error=?, attempts=? WHERE payment_id=?
+                    """,delay,result.reason().name(),attempts,order.id());
             if (review) changeStatus(order.id(),"REVIEW");
             return;
         }
