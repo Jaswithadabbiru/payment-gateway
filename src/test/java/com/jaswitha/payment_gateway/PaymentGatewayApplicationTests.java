@@ -37,11 +37,12 @@ class PaymentGatewayApplicationTests {
         Flyway.configure().dataSource(dataSource).schemas("legacy").load().migrate();
         assertThat(sql.queryForObject("""
                 SELECT count(*) FROM legacy.transfer_requests WHERE idempotency_key='abc'
-                AND sender_id=1 AND receiver_id=2 AND amount=5 AND owner_id=0
+                AND sender_id=1 AND receiver_id=2 AND amount=5 AND owner_id=0 AND status='SUCCEEDED'
                 """, Integer.class)).isEqualTo(1);
         assertThat(sql.queryForObject("""
                 SELECT count(*) FROM legacy.transactions WHERE idempotency_key='abc'
                 """, Integer.class)).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT count(*) FROM legacy.payment_outbox", Integer.class)).isZero();
         assertThatThrownBy(() -> sql.update("""
                 INSERT INTO legacy.transfer_requests VALUES ('abc', 1, 2, 10, 0)
                 """)).isInstanceOf(DuplicateKeyException.class);

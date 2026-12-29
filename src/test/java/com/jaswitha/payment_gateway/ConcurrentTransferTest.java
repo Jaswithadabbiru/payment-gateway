@@ -5,6 +5,8 @@ import com.jaswitha.payment_gateway.security.TokenStore;
 import org.springframework.http.HttpEntity;
 import com.jaswitha.payment_gateway.service.ExternalBankService;
 import org.junit.jupiter.api.BeforeEach;
+import com.jaswitha.payment_gateway.service.PaymentWorker;
+import static com.jaswitha.payment_gateway.service.ExternalBankService.Outcome.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -27,6 +29,7 @@ import static org.mockito.Mockito.*;
 class ConcurrentTransferTest {
     @Autowired TestRestTemplate http;
     @Autowired JdbcTemplate sql;
+    @Autowired PaymentWorker worker;
     @Autowired TokenStore tokens;
     TestCustomer customer;
     @MockBean ExternalBankService bank;
@@ -36,6 +39,7 @@ class ConcurrentTransferTest {
 
     @BeforeEach
     void seed() {
+        when(bank.submit(any())).thenReturn(ACCEPTED);
         customer = TestCustomer.seed(sql, tokens);
         a = customer.account(sql, 100);
         b = customer.account(sql, 50);
@@ -85,7 +89,7 @@ class ConcurrentTransferTest {
 
     @Test
     void simultaneousRetriesCommitOnePairAndReplaySuccess() throws Exception {
-        assertThat(race(Collections.nCopies(8, payment(key, "25")))).containsOnly(200);
+        assertThat(race(Collections.nCopies(8, payment(key, "25")))).allMatch(code -> code == 200 || code == 202);
         assertThat(post(payment(key, "25.00"))).isEqualTo(200);
         balances("75", "75");
         counts(1);
@@ -93,39 +97,30 @@ class ConcurrentTransferTest {
                 SELECT type FROM transactions WHERE idempotency_key=? AND amount=25
                 AND ((account_id=? AND type='DEBIT') OR (account_id=? AND type='CREDIT'))
                 """, String.class, key, a, b)).containsExactlyInAnyOrder("DEBIT", "CREDIT");
-        verify(bank, times(1)).processPayment();
+        verify(bank, times(1)).submit(any());
     }
 
     @Test
-    void retryWaitsForUncommittedOwnerAndTakesOverAfterRollback() throws Exception {
+    void inFlightReplayReturnsPendingWithoutWaitingForBank() throws Exception {
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);
-        doAnswer(invocation -> {
+        when(bank.submit(any())).thenAnswer(invocation -> {
             entered.countDown();
-            if (!release.await(20, TimeUnit.SECONDS)) {
-                throw new AssertionError("Test did not release owner");
-            }
-            throw new RuntimeException("Simulated rejection");
-        }).doNothing().when(bank).processPayment();
-
-        var pool = Executors.newFixedThreadPool(2);
+            if (!release.await(15, TimeUnit.SECONDS)) throw new AssertionError("Timeout");
+            return ACCEPTED;
+        });
+        var pool = Executors.newSingleThreadExecutor();
         try {
-            var first = pool.submit(() -> post(payment(key, "25")));
+            var first = pool.submit(() -> post(payment(key, "80")));
             assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
-            var retry = pool.submit(() -> post(payment(key, "25")));
-            org.awaitility.Awaitility.await().atMost(10, TimeUnit.SECONDS).until(() ->
-                    Boolean.TRUE.equals(sql.queryForObject("""
-                            SELECT EXISTS (SELECT FROM pg_stat_activity
-                              WHERE datname = current_database()
-                                AND query ILIKE '%INSERT INTO transfer_requests%'
-                                AND cardinality(pg_blocking_pids(pid)) > 0)
-                            """, Boolean.class)));
+            assertThat(post(payment(key, "80"))).isEqualTo(202);
+            assertThat(post(payment(key+"x", "30"))).isEqualTo(400);
+            balances("100", "50");
             release.countDown();
-            assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo(500);
-            assertThat(retry.get(10, TimeUnit.SECONDS)).isEqualTo(200);
-            balances("75", "75");
+            assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo(200);
+            balances("20","130");
             counts(1);
-            verify(bank, times(2)).processPayment();
+            verify(bank).submit(any());
         } finally {
             release.countDown();
             pool.shutdownNow();
@@ -142,7 +137,7 @@ class ConcurrentTransferTest {
             balances("80", "70");
         }
         counts(1);
-        verify(bank).processPayment();
+        verify(bank).submit(any());
     }
 
     @Test
@@ -151,7 +146,7 @@ class ConcurrentTransferTest {
                 .containsExactlyInAnyOrder(200, 400);
         balances("20", "130");
         counts(1);
-        verify(bank).processPayment();
+        verify(bank).submit(any());
     }
 
     @Test
@@ -162,18 +157,25 @@ class ConcurrentTransferTest {
         assertThat(race(List.of(payment(key, "30"), reverse))).containsExactly(200, 200);
         balances("80", "70");
         counts(2);
-        verify(bank, times(2)).processPayment();
+        verify(bank, times(2)).submit(any());
     }
 
     @Test
-    void failureReleasesClaimForRetry() {
-        doThrow(new RuntimeException("simulated")).doNothing().when(bank).processPayment();
-        assertThat(post(payment(key, "25"))).isEqualTo(500);
-        balances("100", "50");
-        counts(0);
+    void lostResponseReconcilesWithoutResubmission() {
+        when(bank.submit(any())).thenThrow(new RuntimeException("response lost"));
+        when(bank.lookup(any())).thenReturn(ACCEPTED);
+        assertThat(post(payment(key, "25"))).isEqualTo(202);
+        balances("100","50");
+        sql.update("""
+                UPDATE payment_outbox SET due_at=now() WHERE payment_id IN
+                (SELECT payment_id FROM transfer_requests WHERE sender_id=?)
+                """, a);
+        worker.sweep();
         assertThat(post(payment(key, "25"))).isEqualTo(200);
-        balances("75", "75");
+        balances("75","75");
         counts(1);
+        verify(bank).submit(any());
+        verify(bank).lookup(any());
     }
 
     @Test

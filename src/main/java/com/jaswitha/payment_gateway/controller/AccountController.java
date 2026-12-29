@@ -2,7 +2,8 @@ package com.jaswitha.payment_gateway.controller;
 
 import com.jaswitha.payment_gateway.dto.PaymentRequest;
 import com.jaswitha.payment_gateway.entity.Account;
-import com.jaswitha.payment_gateway.service.AccountService;
+import com.jaswitha.payment_gateway.service.*;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -15,24 +16,45 @@ import java.math.BigDecimal;
 public class AccountController {
 
     private final AccountService accountService;
+    private final PaymentWorker worker;
+    private final FundingService funding;
+
+    public record Redemption(UUID reference) {}
+
+    @PostMapping("/funding")
+    public FundingService.Credit redeem(@RequestBody Redemption request) {
+        return funding.redeem(request.reference());
+    }
+
+    @GetMapping("/payments/{id}")
+    public PaymentStatus status(@PathVariable UUID id) {
+        return accountService.status(id);
+    }
+
 
     @PostMapping("/transfer")
-    public ResponseEntity<String> transfer(@RequestBody PaymentRequest request) {
+    public ResponseEntity<PaymentStatus> transfer(@RequestBody PaymentRequest request) {
 
-        accountService.transfer(
+        var payment = accountService.transfer(
                 request.getFromAccountId(),
                 request.getToAccountId(),
                 request.getAmount(),
                 request.getIdempotencyKey()
         );
 
-        return ResponseEntity.ok("Transfer successful");
+        // The reservation transaction has committed. A worker can recover if this process dies.
+        if ("PENDING".equals(payment.status())) {
+            worker.dispatch(payment.paymentId());
+            payment = accountService.status(payment.paymentId());
+        }
+        return ResponseEntity.status(payment.httpStatus()).body(payment);
     }
 
     public record CreateAccountRequest(String name, String currency) {}
-    public record AccountView(Long id, String name, BigDecimal balance, String currency) {
+    public record AccountView(Long id, String name, BigDecimal balance, BigDecimal available, String currency) {
         static AccountView of(Account account) {
-            return new AccountView(account.getId(), account.getName(), account.getBalance(), account.getCurrency());
+            return new AccountView(account.getId(), account.getName(), account.getBalance(),
+                    account.getBalance().subtract(account.getHeld()), account.getCurrency());
         }
     }
 

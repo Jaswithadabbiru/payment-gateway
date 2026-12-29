@@ -16,7 +16,7 @@ import org.springframework.test.context.ActiveProfiles;
 import java.math.BigDecimal;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.*;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -42,7 +42,7 @@ class PaymentIntegrationTest {
         var customer = TestCustomer.seed(db, tokens);
 
         // Mock external rail so it does NOT throw exception
-        doNothing().when(externalBankService).processPayment();
+        when(externalBankService.submit(any())).thenReturn(ExternalBankService.Outcome.ACCEPTED);
 
 
         // Create accounts

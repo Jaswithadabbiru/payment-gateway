@@ -117,6 +117,7 @@ class SecurityIntegrationTest {
         var alice = TestCustomer.seed(db, tokens);
         var bob = TestCustomer.seed(db, tokens);
         long a = alice.account(db,100), b = bob.account(db,50);
+        when(bank.submit(any())).thenReturn(ExternalBankService.Outcome.ACCEPTED);
         String path = "/accounts/transfer";
         call(path, token(bob), transfer(a,b), 404);
         verifyNoInteractions(bank);
@@ -124,7 +125,7 @@ class SecurityIntegrationTest {
         call(path, token(bob), transfer(a,b), 404);
         call(path, token(alice), transfer(a,b), 200);
         call(path, token(bob), transfer(b,a), 200);
-        verify(bank, times(2)).processPayment();
+        verify(bank, times(2)).submit(any());
         assertThat(db.queryForObject("SELECT count(*) FROM transfer_requests WHERE idempotency_key=?",
                 Integer.class, name)).isEqualTo(2);
         assertThat(db.queryForObject("SELECT balance FROM accounts WHERE id=?", Integer.class,a)).isEqualTo(100);

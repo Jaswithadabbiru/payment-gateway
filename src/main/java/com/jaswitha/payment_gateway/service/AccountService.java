@@ -1,11 +1,11 @@
 package com.jaswitha.payment_gateway.service;
 
 import com.jaswitha.payment_gateway.entity.Account;
-import com.jaswitha.payment_gateway.entity.Transaction;
+import java.util.UUID;
 import com.jaswitha.payment_gateway.exception.AccountNotFoundException;
 import com.jaswitha.payment_gateway.exception.InsufficientBalanceException;
 import com.jaswitha.payment_gateway.repository.AccountRepository;
-import com.jaswitha.payment_gateway.repository.TransactionRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import com.jaswitha.payment_gateway.repository.TransferClaimRepository;
 import org.springframework.transaction.annotation.Isolation;
@@ -14,7 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+
 import com.jaswitha.payment_gateway.security.CurrentUser;
 
 @Service
@@ -23,9 +23,9 @@ public class AccountService {
 
     private final CurrentUser user;
     private final AccountRepository accountRepository;
-    private final TransactionRepository transactionRepository;
+    private final JdbcTemplate db;
     private final TransferClaimRepository claims;
-    private final ExternalBankService externalBankService;
+
 
     @Transactional
     public Account createAccount(String name, String currency) {
@@ -48,12 +48,12 @@ public class AccountService {
                 .orElseThrow(() -> new AccountNotFoundException("Account not found"));
     }
 
-    private static boolean fitsMoney(BigDecimal value) {
+    static boolean fitsMoney(BigDecimal value) {
         return value != null && value.scale() <= 4 && (long) value.precision() - value.scale() <= 15;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public void transfer(Long fromId, Long toId, BigDecimal amount, String key) {
+    public PaymentStatus transfer(Long fromId, Long toId, BigDecimal amount, String key) {
         if (key == null || key.isBlank() || key.length() > 255 || key.indexOf(0) >= 0
                 || fromId == null || toId == null || fromId <= 0 || toId <= 0 || fromId.equals(toId)
                 || !fitsMoney(amount) || amount.signum() <= 0) {
@@ -65,7 +65,7 @@ public class AccountService {
             throw new AccountNotFoundException("Account not found");
         }
         if (!claims.claim(owner, key, fromId, toId, amount)) {
-            return;
+            return byKey(owner, key);
         }
 
         // Use the same lock order for A -> B and B -> A, independent of payment direction.
@@ -79,21 +79,31 @@ public class AccountService {
         if (!sender.getCurrency().equals(receiver.getCurrency())) {
             throw new IllegalArgumentException("Currency mismatch");
         }
-        if (sender.getBalance().compareTo(amount) < 0) {
+        if (sender.getBalance().subtract(sender.getHeld()).compareTo(amount) < 0) {
             throw new InsufficientBalanceException("Insufficient balance");
         }
-        BigDecimal credited = receiver.getBalance().add(amount);
+        BigDecimal credited = receiver.getBalance().add(receiver.getIncoming()).add(amount);
         if (!fitsMoney(credited)) {
             throw new IllegalArgumentException("Balance exceeds limit");
         }
 
-        // Simulation only. A real provider needs durable dispatch and provider-side deduplication.
-        externalBankService.processPayment();
-        sender.setBalance(sender.getBalance().subtract(amount));
-        receiver.setBalance(credited);
-        // Managed account changes flush at commit.
-        recordLeg(owner, fromId, amount, "DEBIT", key);
-        recordLeg(owner, toId, amount, "CREDIT", key);
+        sender.setHeld(sender.getHeld().add(amount));
+        receiver.setIncoming(receiver.getIncoming().add(amount));
+        var payment = byKey(owner, key);
+        db.update("INSERT INTO payment_outbox(payment_id) VALUES (?)", payment.paymentId());
+        return payment;
+    }
+
+    private PaymentStatus byKey(long owner, String key) {
+        return db.queryForObject("""
+                SELECT payment_id,status FROM transfer_requests WHERE owner_id=? AND idempotency_key=?
+                """, (rs,i) -> new PaymentStatus(rs.getObject(1,UUID.class),rs.getString(2)),owner,key);
+    }
+
+    public PaymentStatus status(UUID id) {
+        return db.query("SELECT status FROM transfer_requests WHERE payment_id=? AND owner_id=?",
+                (rs,i) -> new PaymentStatus(id,rs.getString(1)),id,user.id()).stream().findFirst()
+                .orElseThrow(() -> new AccountNotFoundException("Payment not found"));
     }
 
     private Account lock(Long id) {
@@ -101,9 +111,4 @@ public class AccountService {
                 .orElseThrow(() -> new AccountNotFoundException("Account not found"));
     }
 
-    private void recordLeg(long owner, Long id, BigDecimal amount, String type, String key) {
-        transactionRepository.save(Transaction.builder()
-                .requestOwnerId(owner).accountId(id).amount(amount).type(type)
-                .timestamp(LocalDateTime.now()).idempotencyKey(key).build());
-    }
 }

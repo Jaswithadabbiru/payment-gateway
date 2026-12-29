@@ -4,7 +4,9 @@ import com.jaswitha.payment_gateway.entity.Account;
 import com.jaswitha.payment_gateway.exception.AccountNotFoundException;
 import com.jaswitha.payment_gateway.exception.InsufficientBalanceException;
 import com.jaswitha.payment_gateway.repository.AccountRepository;
-import com.jaswitha.payment_gateway.repository.TransactionRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import java.util.UUID;
 
 import com.jaswitha.payment_gateway.repository.TransferClaimRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,10 +30,7 @@ class AccountServiceTest {
     private AccountRepository accountRepository;
 
     @Mock
-    private TransactionRepository transactionRepository;
-
-    @Mock
-    private ExternalBankService externalBankService;
+    private JdbcTemplate db;
 
     @Mock
     private TransferClaimRepository claims;
@@ -65,23 +64,25 @@ class AccountServiceTest {
     }
 
     @Test
-    void shouldTransferSuccessfully() {
+    void shouldReserveAndEnqueueBeforeSettlement() {
 
         when(claims.claim(anyLong(), anyString(), anyLong(), anyLong(), any())).thenReturn(true);
 
         when(accountRepository.findLockedById(1L)).thenReturn(Optional.of(sender));
         when(accountRepository.findLockedById(2L)).thenReturn(Optional.of(receiver));
 
-        doNothing().when(externalBankService).processPayment();
+        UUID id = UUID.randomUUID();
+        when(db.queryForObject(anyString(), org.mockito.ArgumentMatchers.<RowMapper<PaymentStatus>>any(),
+                eq(11L), eq("key-success"))).thenReturn(new PaymentStatus(id, "PENDING"));
 
         accountService.transfer(1L, 2L,
                 new BigDecimal("100"),
                 "key-success");
 
-        assertEquals(new BigDecimal("900"), sender.getBalance());
-        assertEquals(new BigDecimal("600"), receiver.getBalance());
+        assertEquals(new BigDecimal("100"), sender.getHeld());
+        assertEquals(new BigDecimal("100"), receiver.getIncoming());
 
-        verify(transactionRepository, times(2)).save(any());
+        verify(db).update(contains("INSERT INTO payment_outbox"), eq(id));
     }
 
     @Test
@@ -128,19 +129,11 @@ class AccountServiceTest {
     }
 
     @Test
-    void shouldThrowWhenExternalFails() {
-
-        when(claims.claim(anyLong(), anyString(), anyLong(), anyLong(), any())).thenReturn(true);
-
-        when(accountRepository.findLockedById(1L)).thenReturn(Optional.of(sender));
-        when(accountRepository.findLockedById(2L)).thenReturn(Optional.of(receiver));
-
-        doThrow(new RuntimeException("External down"))
-                .when(externalBankService).processPayment();
-
-        assertThrows(RuntimeException.class, () ->
-                accountService.transfer(1L, 2L,
-                        new BigDecimal("100"),
-                        "key-external"));
+    void replayReturnsOriginalPaymentWithoutReservingAgain() {
+        var prior = new PaymentStatus(UUID.randomUUID(), "DECLINED");
+        when(db.queryForObject(anyString(), org.mockito.ArgumentMatchers.<RowMapper<PaymentStatus>>any(),
+                eq(11L), eq("retry"))).thenReturn(prior);
+        assertEquals(prior, accountService.transfer(1L,2L,BigDecimal.ONE,"retry"));
+        verify(accountRepository, never()).findLockedById(anyLong());
     }
 }
