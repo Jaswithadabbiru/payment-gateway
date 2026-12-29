@@ -1,5 +1,6 @@
 # Phase 2 implementation tracker
 
+Historical snapshot. See [Phase 3](PHASE3.md) for controlled funding, holds and current settlement behavior.
 Based on Phase 1 at 52c2414. This branch contains the earlier work because PR #1 was still open.
 Compare the [Phase 2 changes only](https://github.com/Jaswithadabbiru/payment-gateway/compare/52c2414...phase-2/account-security).
 See [README](README.md) for API usage and [Phase 1](PHASE1.md) for the original concurrency design.
