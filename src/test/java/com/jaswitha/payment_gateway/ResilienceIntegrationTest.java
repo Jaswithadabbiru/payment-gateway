@@ -162,4 +162,50 @@ class ResilienceIntegrationTest {
         var response = http.postForEntity("/auth/login",new HttpEntity<>(Map.of(),headers),String.class);
         assertThat(response.getStatusCode().value()).isEqualTo(429);
     }
+
+    @Test
+    void fullPoolPreservesAttemptBudgetAndRetryCompletes() throws Exception {
+        guard.close();
+        guard = new ProviderGuard(bank,1,5000,15000);
+        worker = new PaymentWorker(db,tx,guard,accounts,ledger);
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        when(bank.submit(any())).thenAnswer(call -> {
+            entered.countDown();
+            if (!release.await(4,TimeUnit.SECONDS)) throw new IllegalStateException();
+            return ACCEPTED;
+        });
+        UUID first = pending();
+        UUID waiting = pending();
+        try (var caller = Executors.newSingleThreadExecutor()) {
+            var active = caller.submit(() -> worker.dispatch(first));
+            try {
+                assertThat(entered.await(3,TimeUnit.SECONDS)).isTrue();
+                worker.dispatch(waiting);
+                checkHold(waiting,"PENDING","BUSY",0);
+            } finally {
+                release.countDown();
+            }
+            active.get(5,TimeUnit.SECONDS);
+        }
+        db.update("UPDATE payment_outbox SET due_at=now() WHERE payment_id=?",waiting);
+        worker.dispatch(waiting);
+        verify(bank,times(2)).submit(any());
+        verify(bank,never()).lookup(any());
+        assertThat(db.queryForObject("SELECT balance FROM accounts WHERE id=?",Integer.class,sender)).isEqualTo(80);
+        assertThat(db.queryForObject("SELECT held FROM accounts WHERE id=?",Integer.class,sender)).isZero();
+    }
+
+    @Test
+    void mismatchedRecordCannotCauseAnotherSubmission() {
+        UUID id = pending();
+        db.update("UPDATE payment_outbox SET attempts=1 WHERE payment_id=?",id);
+        when(bank.lookup(any())).thenReturn(UNKNOWN,ABSENT);
+        worker.dispatch(id);
+        checkHold(id,"REVIEW","UNRESOLVED",2);
+        db.update("UPDATE payment_outbox SET due_at=now() WHERE payment_id=?",id);
+        worker.dispatch(id);
+        checkHold(id,"REVIEW","UNRESOLVED",3);
+        verify(bank,never()).submit(any());
+    }
 }
