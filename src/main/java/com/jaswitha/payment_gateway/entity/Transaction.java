@@ -18,6 +18,8 @@ public class Transaction {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    @Column(nullable = false, updatable = false)
+    private Long requestOwnerId;
 
     @Column(nullable = false)
     private Long accountId;
@@ -31,6 +33,6 @@ public class Transaction {
     @Column(nullable = false)
     private LocalDateTime timestamp;
 
-    @Column(name = "idempotency_key")
+    @Column(name = "idempotency_key", nullable = false)
     private String idempotencyKey;
 }
