@@ -1,0 +1,83 @@
+DB5 plan V5 holds median_ms=8.897 blocks=1334 temp_written=0 rows=20 nodes=[Aggregate, Seq Scan] indexes=[] samples=[8.871, 8.873, 8.88, 8.887, 8.897, 8.905, 8.913, 8.94, 9.097]
+DB5 plan V5 history median_ms=8.520 blocks=1592 temp_written=0 rows=51 nodes=[Limit, Index Scan] indexes=[transactions_pkey] samples=[8.465, 8.484, 8.495, 8.52, 8.52, 8.521, 8.577, 8.654, 8.664]
+DB5 plan V5 poll median_ms=0.047 blocks=6 temp_written=0 rows=32 nodes=[Limit, Index Scan] indexes=[dispatch_due] samples=[0.045, 0.046, 0.046, 0.047, 0.047, 0.048, 0.05, 0.055, 0.057]
+DB5 plan V5 audit median_ms=1068.937 blocks=7424 temp_written=4152 rows=1 nodes=[Aggregate, Append, Nested Loop, Hash Join, Hash Join, Hash Join, Hash Join, Subquery Scan, Aggregate, Sort, Hash Join, Seq Scan, Hash, Seq Scan, Hash, Seq Scan, Hash, Seq Scan, Hash, Seq Scan, Hash, Seq Scan, Values Scan, Hash Join, Hash Join, Seq Scan, Hash, Aggregate, Seq Scan, Hash, Aggregate, Seq Scan, Nested Loop, Seq Scan, Index Only Scan] indexes=[transfer_requests_payment_id_key] samples=[1067.908, 1068.843, 1068.937, 1071.222, 1075.647]
+DB5 plan V5 insert median_ms=60.772 blocks=14082 temp_written=0 rows=0 nodes=[ModifyTable, Nested Loop, Function Scan, Materialize, Values Scan] indexes=[] samples=[60.232, 60.548, 60.653, 60.772, 60.795, 61.162, 61.434]
+DB5 plan V6 holds median_ms=0.196 blocks=7 temp_written=0 rows=20 nodes=[Aggregate, Index Only Scan] indexes=[open_transfer_holds] samples=[0.192, 0.192, 0.194, 0.196, 0.196, 0.22, 0.229, 0.232, 0.235]
+DB5 plan V6 history median_ms=0.071 blocks=31 temp_written=0 rows=51 nodes=[Limit, Index Scan] indexes=[account_ledger_page] samples=[0.05, 0.053, 0.064, 0.069, 0.071, 0.075, 0.077, 0.08, 0.082]
+DB5 plan V6 poll median_ms=0.047 blocks=6 temp_written=0 rows=32 nodes=[Limit, Index Scan] indexes=[dispatch_due] samples=[0.045, 0.046, 0.047, 0.047, 0.047, 0.048, 0.054, 0.059, 0.072]
+DB5 plan V6 audit median_ms=917.362 blocks=5478 temp_written=0 rows=1 nodes=[Aggregate, Append, Nested Loop, Hash Join, Hash Join, Hash Join, Hash Join, Hash Join, Seq Scan, Hash, Seq Scan, Hash, Seq Scan, Hash, Seq Scan, Hash, Seq Scan, Hash, Seq Scan, Values Scan, Hash Join, Hash Join, Seq Scan, Hash, Aggregate, Index Only Scan, Hash, Aggregate, Index Only Scan, Nested Loop, Seq Scan, Index Only Scan] indexes=[open_transfer_holds, open_transfer_holds, transfer_requests_payment_id_key] samples=[912.756, 917.003, 917.362, 918.153, 928.124]
+DB5 plan V6 insert median_ms=67.323 blocks=20086 temp_written=0 rows=0 nodes=[ModifyTable, Nested Loop, Function Scan, Materialize, Values Scan] indexes=[] samples=[66.0, 66.601, 66.719, 67.323, 67.94, 68.54, 69.562]
+DB5 index_bytes holds=57344 ledger=7225344
+DB5 pool=10 hot=false pair=true round=0 n=800 ops_s=10323.4 p50_ms=0.979 p95_ms=3.841 wait95_ms=3.022
+DB5 pool=10 hot=false pair=false round=0 n=800 ops_s=6330.6 p50_ms=1.574 p95_ms=6.123 wait95_ms=4.654
+DB5 pool=10 hot=true pair=true round=0 n=800 ops_s=4809.9 p50_ms=1.816 p95_ms=3.969 wait95_ms=0.017
+DB5 pool=10 hot=true pair=false round=0 n=800 ops_s=2733.1 p50_ms=3.665 p95_ms=3.880 wait95_ms=0.018
+DB5 pool=4 hot=false pair=true round=0 n=800 ops_s=7753.6 p50_ms=0.527 p95_ms=9.468 wait95_ms=8.893
+DB5 pool=4 hot=false pair=false round=0 n=800 ops_s=5327.3 p50_ms=0.787 p95_ms=11.838 wait95_ms=11.187
+DB5 pool=4 hot=true pair=true round=0 n=800 ops_s=4779.6 p50_ms=0.806 p95_ms=1.895 wait95_ms=0.018
+DB5 pool=4 hot=true pair=false round=0 n=800 ops_s=2700.5 p50_ms=1.471 p95_ms=1.741 wait95_ms=0.028
+DB5 pool=6 hot=false pair=true round=0 n=800 ops_s=8624.3 p50_ms=0.710 p95_ms=6.808 wait95_ms=6.325
+DB5 pool=6 hot=false pair=false round=0 n=800 ops_s=6185.0 p50_ms=1.014 p95_ms=8.561 wait95_ms=7.623
+DB5 pool=6 hot=true pair=true round=0 n=800 ops_s=4776.1 p50_ms=1.396 p95_ms=3.279 wait95_ms=0.025
+DB5 pool=6 hot=true pair=false round=0 n=800 ops_s=2737.6 p50_ms=2.191 p95_ms=2.500 wait95_ms=0.020
+DB5 pool=4 hot=false pair=false round=1 n=800 ops_s=4961.6 p50_ms=0.803 p95_ms=13.805 wait95_ms=12.995
+DB5 pool=4 hot=false pair=true round=1 n=800 ops_s=7723.5 p50_ms=0.558 p95_ms=7.978 wait95_ms=7.368
+DB5 pool=4 hot=true pair=false round=1 n=800 ops_s=2741.5 p50_ms=1.461 p95_ms=1.562 wait95_ms=0.019
+DB5 pool=4 hot=true pair=true round=1 n=800 ops_s=4927.4 p50_ms=0.784 p95_ms=1.701 wait95_ms=0.018
+DB5 pool=6 hot=false pair=false round=1 n=800 ops_s=6085.5 p50_ms=0.981 p95_ms=10.006 wait95_ms=8.945
+DB5 pool=6 hot=false pair=true round=1 n=800 ops_s=9347.5 p50_ms=0.674 p95_ms=6.221 wait95_ms=5.500
+DB5 pool=6 hot=true pair=false round=1 n=800 ops_s=2730.2 p50_ms=2.178 p95_ms=2.276 wait95_ms=0.019
+DB5 pool=6 hot=true pair=true round=1 n=800 ops_s=4767.3 p50_ms=1.208 p95_ms=3.817 wait95_ms=0.022
+DB5 pool=10 hot=false pair=false round=1 n=800 ops_s=5473.0 p50_ms=1.701 p95_ms=7.010 wait95_ms=5.273
+DB5 pool=10 hot=false pair=true round=1 n=800 ops_s=8252.9 p50_ms=1.187 p95_ms=4.687 wait95_ms=3.469
+DB5 pool=10 hot=true pair=false round=1 n=800 ops_s=2437.3 p50_ms=4.226 p95_ms=17.435 wait95_ms=13.053
+DB5 pool=10 hot=true pair=true round=1 n=800 ops_s=4840.4 p50_ms=1.737 p95_ms=4.608 wait95_ms=0.016
+DB5 pool=6 hot=false pair=true round=2 n=800 ops_s=9160.5 p50_ms=0.690 p95_ms=6.305 wait95_ms=5.716
+DB5 pool=6 hot=false pair=false round=2 n=800 ops_s=5857.0 p50_ms=1.058 p95_ms=8.500 wait95_ms=7.421
+DB5 pool=6 hot=true pair=true round=2 n=800 ops_s=4853.4 p50_ms=1.333 p95_ms=2.781 wait95_ms=0.019
+DB5 pool=6 hot=true pair=false round=2 n=800 ops_s=2781.2 p50_ms=2.172 p95_ms=2.273 wait95_ms=0.019
+DB5 pool=10 hot=false pair=true round=2 n=800 ops_s=9957.5 p50_ms=0.981 p95_ms=4.236 wait95_ms=3.240
+DB5 pool=10 hot=false pair=false round=2 n=800 ops_s=6748.2 p50_ms=1.552 p95_ms=5.966 wait95_ms=4.406
+DB5 pool=10 hot=true pair=true round=2 n=800 ops_s=4894.2 p50_ms=1.614 p95_ms=4.567 wait95_ms=0.017
+DB5 pool=10 hot=true pair=false round=2 n=800 ops_s=2661.7 p50_ms=3.697 p95_ms=4.746 wait95_ms=0.020
+DB5 pool=4 hot=false pair=true round=2 n=800 ops_s=7616.3 p50_ms=0.512 p95_ms=9.794 wait95_ms=9.191
+DB5 pool=4 hot=false pair=false round=2 n=800 ops_s=5179.3 p50_ms=0.793 p95_ms=11.883 wait95_ms=11.107
+DB5 pool=4 hot=true pair=true round=2 n=800 ops_s=4835.1 p50_ms=0.655 p95_ms=2.089 wait95_ms=0.019
+DB5 pool=4 hot=true pair=false round=2 n=800 ops_s=2733.3 p50_ms=1.456 p95_ms=1.549 wait95_ms=0.019
+DB5 pool=10 hot=false pair=false round=3 n=800 ops_s=6863.1 p50_ms=1.468 p95_ms=5.921 wait95_ms=4.338
+DB5 pool=10 hot=false pair=true round=3 n=800 ops_s=8880.0 p50_ms=1.072 p95_ms=4.601 wait95_ms=3.763
+DB5 pool=10 hot=true pair=false round=3 n=800 ops_s=2758.4 p50_ms=3.670 p95_ms=3.865 wait95_ms=0.010
+DB5 pool=10 hot=true pair=true round=3 n=800 ops_s=4948.2 p50_ms=1.318 p95_ms=4.135 wait95_ms=0.008
+DB5 pool=4 hot=false pair=false round=3 n=800 ops_s=5109.1 p50_ms=0.781 p95_ms=12.923 wait95_ms=12.133
+DB5 pool=4 hot=false pair=true round=3 n=800 ops_s=7879.9 p50_ms=0.523 p95_ms=7.949 wait95_ms=7.508
+DB5 pool=4 hot=true pair=false round=3 n=800 ops_s=2684.1 p50_ms=1.458 p95_ms=1.562 wait95_ms=0.019
+DB5 pool=4 hot=true pair=true round=3 n=800 ops_s=4883.1 p50_ms=0.785 p95_ms=1.987 wait95_ms=0.019
+DB5 pool=6 hot=false pair=false round=3 n=800 ops_s=6283.4 p50_ms=1.001 p95_ms=8.685 wait95_ms=7.639
+DB5 pool=6 hot=false pair=true round=3 n=800 ops_s=10141.0 p50_ms=0.649 p95_ms=4.938 wait95_ms=4.323
+DB5 pool=6 hot=true pair=false round=3 n=800 ops_s=2777.6 p50_ms=2.177 p95_ms=2.305 wait95_ms=0.019
+DB5 pool=6 hot=true pair=true round=3 n=800 ops_s=4858.9 p50_ms=0.987 p95_ms=2.583 wait95_ms=0.017
+DB5 pool=4 hot=false pair=true round=4 n=800 ops_s=7921.7 p50_ms=0.524 p95_ms=8.278 wait95_ms=7.719
+DB5 pool=4 hot=false pair=false round=4 n=800 ops_s=5077.4 p50_ms=0.800 p95_ms=11.796 wait95_ms=11.038
+DB5 pool=4 hot=true pair=true round=4 n=800 ops_s=4879.7 p50_ms=0.533 p95_ms=2.044 wait95_ms=0.018
+DB5 pool=4 hot=true pair=false round=4 n=800 ops_s=2732.5 p50_ms=1.458 p95_ms=1.554 wait95_ms=0.019
+DB5 pool=6 hot=false pair=true round=4 n=800 ops_s=8936.6 p50_ms=0.668 p95_ms=6.276 wait95_ms=5.606
+DB5 pool=6 hot=false pair=false round=4 n=800 ops_s=6314.4 p50_ms=0.996 p95_ms=10.382 wait95_ms=9.275
+DB5 pool=6 hot=true pair=true round=4 n=800 ops_s=4884.1 p50_ms=1.218 p95_ms=2.822 wait95_ms=0.023
+DB5 pool=6 hot=true pair=false round=4 n=800 ops_s=2721.1 p50_ms=2.195 p95_ms=2.544 wait95_ms=0.022
+DB5 pool=10 hot=false pair=true round=4 n=800 ops_s=10080.8 p50_ms=1.012 p95_ms=4.530 wait95_ms=3.480
+DB5 pool=10 hot=false pair=false round=4 n=800 ops_s=7132.9 p50_ms=1.459 p95_ms=5.778 wait95_ms=4.331
+DB5 pool=10 hot=true pair=true round=4 n=800 ops_s=4573.6 p50_ms=2.515 p95_ms=5.280 wait95_ms=0.046
+DB5 pool=10 hot=true pair=false round=4 n=800 ops_s=2752.7 p50_ms=3.683 p95_ms=3.849 wait95_ms=0.019
+DB5 pool=6 hot=false pair=false round=5 n=800 ops_s=6084.8 p50_ms=1.018 p95_ms=8.866 wait95_ms=7.869
+DB5 pool=6 hot=false pair=true round=5 n=800 ops_s=9129.6 p50_ms=0.696 p95_ms=5.018 wait95_ms=4.267
+DB5 pool=6 hot=true pair=false round=5 n=800 ops_s=2746.3 p50_ms=2.179 p95_ms=2.664 wait95_ms=0.025
+DB5 pool=6 hot=true pair=true round=5 n=800 ops_s=4759.7 p50_ms=1.221 p95_ms=2.941 wait95_ms=0.020
+DB5 pool=10 hot=false pair=false round=5 n=800 ops_s=7188.6 p50_ms=1.436 p95_ms=5.904 wait95_ms=4.549
+DB5 pool=10 hot=false pair=true round=5 n=800 ops_s=10833.1 p50_ms=0.926 p95_ms=3.513 wait95_ms=2.532
+DB5 pool=10 hot=true pair=false round=5 n=800 ops_s=2609.7 p50_ms=3.724 p95_ms=5.826 wait95_ms=0.055
+DB5 pool=10 hot=true pair=true round=5 n=800 ops_s=4658.8 p50_ms=2.042 p95_ms=4.711 wait95_ms=0.037
+DB5 pool=4 hot=false pair=false round=5 n=800 ops_s=5236.6 p50_ms=0.786 p95_ms=13.972 wait95_ms=13.259
+DB5 pool=4 hot=false pair=true round=5 n=800 ops_s=7925.1 p50_ms=0.544 p95_ms=7.744 wait95_ms=7.188
+DB5 pool=4 hot=true pair=false round=5 n=800 ops_s=2737.8 p50_ms=1.456 p95_ms=1.541 wait95_ms=0.018
+DB5 pool=4 hot=true pair=true round=5 n=800 ops_s=4614.6 p50_ms=0.756 p95_ms=1.796 wait95_ms=0.016
