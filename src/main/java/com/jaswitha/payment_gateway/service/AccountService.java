@@ -7,123 +7,103 @@ import com.jaswitha.payment_gateway.exception.InsufficientBalanceException;
 import com.jaswitha.payment_gateway.repository.AccountRepository;
 import com.jaswitha.payment_gateway.repository.TransactionRepository;
 
-import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import com.jaswitha.payment_gateway.repository.TransferClaimRepository;
+import org.springframework.transaction.annotation.Isolation;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.List;
+import com.jaswitha.payment_gateway.security.CurrentUser;
 
 @Service
 @RequiredArgsConstructor
 public class AccountService {
 
+    private final CurrentUser user;
     private final AccountRepository accountRepository;
     private final TransactionRepository transactionRepository;
+    private final TransferClaimRepository claims;
     private final ExternalBankService externalBankService;
 
     @Transactional
-    public Account createAccount(String name, BigDecimal balance, String currency) {
+    public Account createAccount(String name, String currency) {
+        if (name == null || name.isBlank() || name.length() > 255
+                || currency == null || !currency.matches("[A-Z]{3}")) {
+            throw new IllegalArgumentException("Invalid account");
+        }
         Account account = Account.builder()
                 .name(name)
-                .balance(balance)
+                .ownerId(user.id())
+                .balance(BigDecimal.ZERO)
                 .currency(currency)
                 .build();
 
         return accountRepository.save(account);
     }
 
-    public List<Account> getAllAccounts() {
-        return accountRepository.findAll();
+    public Account getAccount(Long id) {
+        return accountRepository.findByIdAndOwnerId(id, user.id())
+                .orElseThrow(() -> new AccountNotFoundException("Account not found"));
     }
 
-    @Transactional
-    public void deleteAccount(Long id) {
-        accountRepository.deleteById(id);
+    private static boolean fitsMoney(BigDecimal value) {
+        return value != null && value.scale() <= 4 && (long) value.precision() - value.scale() <= 15;
     }
 
-    // MAIN TRANSFER METHOD
-    @Transactional
-    public void transfer(Long fromId,
-                         Long toId,
-                         BigDecimal amount,
-                         String idempotencyKey) {
-
-        //1.Idempotency validation
-        if (idempotencyKey == null || idempotencyKey.isBlank()) {
-            throw new RuntimeException("Idempotency key is required.");
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void transfer(Long fromId, Long toId, BigDecimal amount, String key) {
+        if (key == null || key.isBlank() || key.length() > 255 || key.indexOf(0) >= 0
+                || fromId == null || toId == null || fromId <= 0 || toId <= 0 || fromId.equals(toId)
+                || !fitsMoney(amount) || amount.signum() <= 0) {
+            throw new IllegalArgumentException("Invalid transfer");
+        }
+        long owner = user.id();
+        // Authorize even replay requests before touching the key namespace.
+        if (!accountRepository.existsByIdAndOwnerId(fromId, owner)) {
+            throw new AccountNotFoundException("Account not found");
+        }
+        if (!claims.claim(owner, key, fromId, toId, amount)) {
+            return;
         }
 
-        if (transactionRepository.existsByIdempotencyKey(idempotencyKey)) {
-            throw new RuntimeException("Duplicate transfer request detected.");
+        // Use the same lock order for A -> B and B -> A, independent of payment direction.
+        Account low = lock(Math.min(fromId, toId));
+        Account high = lock(Math.max(fromId, toId));
+        Account sender = fromId < toId ? low : high;
+        Account receiver = fromId < toId ? high : low;
+        if (sender.getOwnerId() != owner || receiver.getOwnerId() == 0L) {
+            throw new AccountNotFoundException("Account not found");
         }
-
-        //2.Validate amount
-        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new RuntimeException("Transfer amount must be greater than zero.");
-        }
-
-        //3.Validate different accounts
-        if (fromId.equals(toId)) {
-            throw new RuntimeException("Sender and receiver cannot be the same account.");
-        }
-
-        //4.Fetch accounts
-        Account sender = accountRepository.findById(fromId)
-                .orElseThrow(() -> new AccountNotFoundException("Sender account not found"));
-
-        Account receiver = accountRepository.findById(toId)
-                .orElseThrow(() -> new AccountNotFoundException("Receiver account not found"));
-
-        //5.Currency match validation
         if (!sender.getCurrency().equals(receiver.getCurrency())) {
-            throw new RuntimeException("Currency mismatch between accounts.");
+            throw new IllegalArgumentException("Currency mismatch");
         }
-
-        //6.Balance validation
         if (sender.getBalance().compareTo(amount) < 0) {
             throw new InsufficientBalanceException("Insufficient balance");
         }
+        BigDecimal credited = receiver.getBalance().add(amount);
+        if (!fitsMoney(credited)) {
+            throw new IllegalArgumentException("Balance exceeds limit");
+        }
 
-        //7.External rail call (protected by circuit breaker)
-       callExternalRail();
-
-        //8.Update balances
-        sender.setBalance(sender.getBalance().subtract(amount));
-        receiver.setBalance(receiver.getBalance().add(amount));
-
-        accountRepository.save(sender);
-        accountRepository.save(receiver);
-
-        //9.Log DEBIT with idempotency key
-        transactionRepository.save(Transaction.builder()
-                .accountId(fromId)
-                .amount(amount)
-                .type("DEBIT")
-                .timestamp(LocalDateTime.now())
-                .idempotencyKey(idempotencyKey)
-                .build());
-
-        //10.Log CREDIT
-        transactionRepository.save(Transaction.builder()
-                .accountId(toId)
-                .amount(amount)
-                .type("CREDIT")
-                .timestamp(LocalDateTime.now())
-                .idempotencyKey(idempotencyKey + "-CREDIT")
-                .build());
-    }
-
-    // Circuit breaker only for external rail
-    @CircuitBreaker(name = "paymentService", fallbackMethod = "externalFallback")
-    public void callExternalRail() {
+        // Simulation only. A real provider needs durable dispatch and provider-side deduplication.
         externalBankService.processPayment();
+        sender.setBalance(sender.getBalance().subtract(amount));
+        receiver.setBalance(credited);
+        // Managed account changes flush at commit.
+        recordLeg(owner, fromId, amount, "DEBIT", key);
+        recordLeg(owner, toId, amount, "CREDIT", key);
     }
 
-    public void externalFallback(Throwable t) {
-        throw new RuntimeException(
-                "Payment temporarily unavailable due to external system failure. Please retry.");
+    private Account lock(Long id) {
+        return accountRepository.findLockedById(id)
+                .orElseThrow(() -> new AccountNotFoundException("Account not found"));
+    }
+
+    private void recordLeg(long owner, Long id, BigDecimal amount, String type, String key) {
+        transactionRepository.save(Transaction.builder()
+                .requestOwnerId(owner).accountId(id).amount(amount).type(type)
+                .timestamp(LocalDateTime.now()).idempotencyKey(key).build());
     }
 }

@@ -17,6 +17,9 @@ public class Account {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(nullable = false, updatable = false)
+    private Long ownerId;
+
     @Column(nullable = false)
     private String name;
 
