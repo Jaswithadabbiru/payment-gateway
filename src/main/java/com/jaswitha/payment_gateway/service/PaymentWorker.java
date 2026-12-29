@@ -26,7 +26,7 @@ public class PaymentWorker {
     private final TransactionRepository ledger;
     private static final int MAX_ATTEMPTS = 5;
 
-    private record Job(Order order, UUID lease, int attempt, long owner, String key) {}
+    private record Job(Order order, UUID lease, int attempt, long owner, String key, boolean review) {}
 
     public void sweep() {
         var ids = db.queryForList("""
@@ -49,13 +49,14 @@ public class PaymentWorker {
                 FROM transfer_requests r JOIN accounts a ON a.id=r.sender_id
                 WHERE o.payment_id=? AND r.payment_id=o.payment_id AND o.due_at<=now()
                 RETURNING r.sender_id,r.receiver_id,r.amount,a.currency,o.lease,o.attempts,
-                          r.owner_id,r.idempotency_key
+                          r.owner_id,r.idempotency_key,r.status='REVIEW'
                 """, (rs,i) -> new Job(new Order(id,rs.getLong(1),rs.getLong(2),
                         rs.getBigDecimal(3),rs.getString(4)),rs.getObject(5,UUID.class),
-                        rs.getInt(6),rs.getLong(7),rs.getString(8)),id).stream().findFirst();
+                        rs.getInt(6),rs.getLong(7),rs.getString(8),rs.getBoolean(9)),id).stream().findFirst();
         if (job.isEmpty()) return;
         Job j = job.get();
-        var result = guard.execute(j.order(), j.attempt() > 1, j.attempt() <= MAX_ATTEMPTS);
+        var result = guard.execute(j.order(), j.review() || j.attempt() > 1,
+                !j.review() && j.attempt() <= MAX_ATTEMPTS);
         tx.executeWithoutResult(ignored -> finish(j, result));
     }
 
@@ -74,10 +75,9 @@ public class PaymentWorker {
         if (outcome != Outcome.ACCEPTED && outcome != Outcome.DECLINED) {
             // No provider call was started on local rejection. Preserve the submission budget.
             int attempts = result.deferred() ? j.attempt() - 1 : j.attempt();
-            if (result.reason() == ProviderGuard.Reason.INVALID || result.reason() == ProviderGuard.Reason.UNRESOLVED) {
-                attempts = Math.max(MAX_ATTEMPTS, attempts);
-            }
-            boolean review = attempts >= MAX_ATTEMPTS;
+            boolean review = j.review() || attempts >= MAX_ATTEMPTS
+                    || result.reason() == ProviderGuard.Reason.INVALID
+                    || result.reason() == ProviderGuard.Reason.UNRESOLVED;
             int delay = review ? 300_000 : retryDelayMs(attempts);
             db.update("""
                     UPDATE payment_outbox SET lease=NULL,due_at=now()+? * interval '1 millisecond',
