@@ -33,13 +33,25 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
     }
 
+    @ExceptionHandler({IllegalArgumentException.class,
+            org.springframework.http.converter.HttpMessageNotReadableException.class})
+    public ResponseEntity<Map<String, String>> invalidRequest() {
+        return ResponseEntity.badRequest().body(Map.of("errorCode", "INVALID_REQUEST"));
+    }
+
+    @ExceptionHandler(IdempotencyConflictException.class)
+    public ResponseEntity<Map<String, String>> keyConflict() {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(Map.of("errorCode", "IDEMPOTENCY_CONFLICT"));
+    }
+
     @ExceptionHandler(RuntimeException.class)
     public ResponseEntity<Map<String, Object>> handleRuntime(RuntimeException ex) {
 
         Map<String, Object> error = new HashMap<>();
         error.put("timestamp", LocalDateTime.now());
         error.put("errorCode", "SYSTEM_ERROR");
-        error.put("message", ex.getMessage());
+        error.put("message", "Transfer could not be completed.");
 
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
     }

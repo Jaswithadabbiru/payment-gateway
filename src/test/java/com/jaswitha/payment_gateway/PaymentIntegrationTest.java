@@ -31,7 +31,6 @@ class PaymentIntegrationTest {
     @Autowired
     private AccountRepository accountRepository;
 
-    // 🔥 THIS is the fix
     @MockBean
     private ExternalBankService externalBankService;
 
@@ -41,8 +40,6 @@ class PaymentIntegrationTest {
         // Mock external rail so it does NOT throw exception
         doNothing().when(externalBankService).processPayment();
 
-        // Clean DB before test
-        accountRepository.deleteAll();
 
         // Create accounts
         Account sender = accountRepository.save(
@@ -66,7 +63,7 @@ class PaymentIntegrationTest {
                 .fromAccountId(sender.getId())
                 .toAccountId(receiver.getId())
                 .amount(new BigDecimal("100"))
-                .idempotencyKey("test-key-123")
+                .idempotencyKey(java.util.UUID.randomUUID().toString())
                 .build();
 
         HttpHeaders headers = new HttpHeaders();
