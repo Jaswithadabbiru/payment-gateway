@@ -5,5 +5,4 @@ import com.jaswitha.payment_gateway.entity.Transaction;
 
 public interface TransactionRepository extends JpaRepository<Transaction, Long> {
 
-    boolean existsByIdempotencyKey(String idempotencyKey);
 }

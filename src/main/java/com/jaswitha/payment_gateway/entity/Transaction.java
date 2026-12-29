@@ -31,6 +31,6 @@ public class Transaction {
     @Column(nullable = false)
     private LocalDateTime timestamp;
 
-    @Column(name = "idempotency_key")
+    @Column(name = "idempotency_key", nullable = false)
     private String idempotencyKey;
 }

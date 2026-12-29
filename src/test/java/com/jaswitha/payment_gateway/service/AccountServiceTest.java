@@ -6,6 +6,7 @@ import com.jaswitha.payment_gateway.exception.InsufficientBalanceException;
 import com.jaswitha.payment_gateway.repository.AccountRepository;
 import com.jaswitha.payment_gateway.repository.TransactionRepository;
 
+import com.jaswitha.payment_gateway.repository.TransferClaimRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,6 +32,9 @@ class AccountServiceTest {
 
     @Mock
     private ExternalBankService externalBankService;
+
+    @Mock
+    private TransferClaimRepository claims;
 
     @InjectMocks
     private AccountService accountService;
@@ -58,11 +62,10 @@ class AccountServiceTest {
     @Test
     void shouldTransferSuccessfully() {
 
-        when(transactionRepository.existsByIdempotencyKey(anyString()))
-                .thenReturn(false);
+        when(claims.claim(anyString(), anyLong(), anyLong(), any())).thenReturn(true);
 
-        when(accountRepository.findById(1L)).thenReturn(Optional.of(sender));
-        when(accountRepository.findById(2L)).thenReturn(Optional.of(receiver));
+        when(accountRepository.findLockedById(1L)).thenReturn(Optional.of(sender));
+        when(accountRepository.findLockedById(2L)).thenReturn(Optional.of(receiver));
 
         doNothing().when(externalBankService).processPayment();
 
@@ -73,18 +76,16 @@ class AccountServiceTest {
         assertEquals(new BigDecimal("900"), sender.getBalance());
         assertEquals(new BigDecimal("600"), receiver.getBalance());
 
-        verify(accountRepository, times(2)).save(any(Account.class));
         verify(transactionRepository, times(2)).save(any());
     }
 
     @Test
     void shouldThrowInsufficientBalance() {
 
-        when(transactionRepository.existsByIdempotencyKey(anyString()))
-                .thenReturn(false);
+        when(claims.claim(anyString(), anyLong(), anyLong(), any())).thenReturn(true);
 
-        when(accountRepository.findById(1L)).thenReturn(Optional.of(sender));
-        when(accountRepository.findById(2L)).thenReturn(Optional.of(receiver));
+        when(accountRepository.findLockedById(1L)).thenReturn(Optional.of(sender));
+        when(accountRepository.findLockedById(2L)).thenReturn(Optional.of(receiver));
 
         assertThrows(InsufficientBalanceException.class, () ->
                 accountService.transfer(1L, 2L,
@@ -95,10 +96,9 @@ class AccountServiceTest {
     @Test
     void shouldThrowAccountNotFound() {
 
-        when(transactionRepository.existsByIdempotencyKey(anyString()))
-                .thenReturn(false);
+        when(claims.claim(anyString(), anyLong(), anyLong(), any())).thenReturn(true);
 
-        when(accountRepository.findById(1L)).thenReturn(Optional.empty());
+        when(accountRepository.findLockedById(1L)).thenReturn(Optional.empty());
 
         assertThrows(AccountNotFoundException.class, () ->
                 accountService.transfer(1L, 2L,
@@ -109,13 +109,12 @@ class AccountServiceTest {
     @Test
     void shouldThrowCurrencyMismatch() {
 
-        when(transactionRepository.existsByIdempotencyKey(anyString()))
-                .thenReturn(false);
+        when(claims.claim(anyString(), anyLong(), anyLong(), any())).thenReturn(true);
 
         receiver.setCurrency("USD");
 
-        when(accountRepository.findById(1L)).thenReturn(Optional.of(sender));
-        when(accountRepository.findById(2L)).thenReturn(Optional.of(receiver));
+        when(accountRepository.findLockedById(1L)).thenReturn(Optional.of(sender));
+        when(accountRepository.findLockedById(2L)).thenReturn(Optional.of(receiver));
 
         assertThrows(RuntimeException.class, () ->
                 accountService.transfer(1L, 2L,
@@ -126,11 +125,10 @@ class AccountServiceTest {
     @Test
     void shouldThrowWhenExternalFails() {
 
-        when(transactionRepository.existsByIdempotencyKey(anyString()))
-                .thenReturn(false);
+        when(claims.claim(anyString(), anyLong(), anyLong(), any())).thenReturn(true);
 
-        when(accountRepository.findById(1L)).thenReturn(Optional.of(sender));
-        when(accountRepository.findById(2L)).thenReturn(Optional.of(receiver));
+        when(accountRepository.findLockedById(1L)).thenReturn(Optional.of(sender));
+        when(accountRepository.findLockedById(2L)).thenReturn(Optional.of(receiver));
 
         doThrow(new RuntimeException("External down"))
                 .when(externalBankService).processPayment();

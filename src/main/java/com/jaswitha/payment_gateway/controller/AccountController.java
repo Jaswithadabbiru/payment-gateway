@@ -8,7 +8,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/accounts")
@@ -30,25 +29,11 @@ public class AccountController {
         return ResponseEntity.ok("Transfer successful");
     }
 
+    public record CreateAccountRequest(String name, BigDecimal balance, String currency) {}
+
     @PostMapping
-    public ResponseEntity<Account> createAccount(
-            @RequestBody Map<String, Object> request) {
-
-        String name = (String) request.get("name");
-
-        BigDecimal balance =
-                new BigDecimal(request.get("balance").toString());
-
-        String currency =
-                (String) request.get("currency");
-
-        Account account =
-                accountService.createAccount(
-                        name,
-                        balance,
-                        currency
-                );
-
-        return ResponseEntity.ok(account);
+    public ResponseEntity<Account> createAccount(@RequestBody CreateAccountRequest request) {
+        return ResponseEntity.ok(accountService.createAccount(
+                request.name(), request.balance(), request.currency()));
     }
 }

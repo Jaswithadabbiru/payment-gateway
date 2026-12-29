@@ -1,51 +1,28 @@
 [![Java CI with Maven](https://github.com/Jaswithadabbiru/payment-gateway/actions/workflows/maven.yml/badge.svg)](https://github.com/Jaswithadabbiru/payment-gateway/actions/workflows/maven.yml)
-# High-Availability Payment Gateway
+# Payment Gateway
 
-A production-style backend payment gateway built using Spring Boot and PostgreSQL, designed with resiliency, transactional integrity, and CI/CD automation.
+Java 21 / Spring Boot 3 demo of local account transfers on PostgreSQL.
+The bank is a random failure simulator. Do not expose these unauthenticated APIs or use real funds.
 
-## Tech Stack
+## Run
 
-- Java 21
-- Spring Boot 3
-- PostgreSQL
-- JPA / Hibernate
-- Resilience4j (Circuit Breaker)
-- JUnit 5 & Mockito
-- H2 (Test Isolation)
-- GitHub Actions (CI/CD)
-- Docker-ready
+Use a fresh PostgreSQL 15 database named `kinexys` on localhost, port 5432.
+Set `DB_USERNAME` and `DB_PASSWORD` and run `sh mvnw spring-boot:run`.
+Flyway creates the schema and Hibernate validates it. For existing data read
+[the migration checklist and Phase 1 tracker](PHASE1.md) first.
 
-## Key Engineering Features
+Run `sh mvnw clean test` with a working Docker daemon. Tests use PostgreSQL via Testcontainers.
+On Windows use `mvnw.cmd`. GitHub Actions runs on main pushes and pull requests targeting main.
 
-- ACID-compliant transactional money transfer
-- Idempotent transaction handling to prevent duplicate payments
-- Optimistic locking for concurrent financial operations
-- Circuit breaker pattern for external payment rail protection
-- Full integration testing hitting real REST endpoints
-- CI pipeline with automated test execution
+## Transfer
 
-## Architecture Highlights
+POST JSON to `/accounts/transfer` with existing account IDs.
 
-- Controller → Service → Repository layered design
-- ExternalBankService protected by Resilience4j
-- Separate test profile using in-memory H2 database
-- Clean separation of production and test environments
+```json
+{"fromAccountId":1,"toAccountId":2,"amount":10.00,"idempotencyKey":"order-391"}
+```
 
-## Running Locally
-
-1. Set environment variables:
-   DB_USERNAME
-   DB_PASSWORD
-
-2. Run:
-   ./mvnw spring-boot:run
-
-## Run Tests
-
-./mvnw clean test
-
-All tests execute automatically via GitHub Actions on push.
-
----
-
-Engineered for high-availability financial systems.
+A successful retry returns the same HTTP 200 text. Reusing a committed key with
+different account IDs or amount returns 409. Keys are global, case-sensitive and
+retained indefinitely. Only successful transfers consume a key. Use the same key
+after an ambiguous timeout. Money accepts up to 15 integer and 4 fractional digits.
