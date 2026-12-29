@@ -94,6 +94,42 @@ class ConcurrentTransferTest {
     }
 
     @Test
+    void retryWaitsForUncommittedOwnerAndTakesOverAfterRollback() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            entered.countDown();
+            if (!release.await(20, TimeUnit.SECONDS)) {
+                throw new AssertionError("Test did not release owner");
+            }
+            throw new RuntimeException("Simulated rejection");
+        }).doNothing().when(bank).processPayment();
+
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> post(payment(key, "25")));
+            assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
+            var retry = pool.submit(() -> post(payment(key, "25")));
+            org.awaitility.Awaitility.await().atMost(10, TimeUnit.SECONDS).until(() ->
+                    Boolean.TRUE.equals(sql.queryForObject("""
+                            SELECT EXISTS (SELECT FROM pg_stat_activity
+                              WHERE datname = current_database()
+                                AND query ILIKE '%INSERT INTO transfer_requests%'
+                                AND cardinality(pg_blocking_pids(pid)) > 0)
+                            """, Boolean.class)));
+            release.countDown();
+            assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo(500);
+            assertThat(retry.get(10, TimeUnit.SECONDS)).isEqualTo(200);
+            balances("75", "75");
+            counts(1);
+            verify(bank, times(2)).processPayment();
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     void competingPayloadsCannotShareAKey() throws Exception {
         var codes = race(List.of(payment(key, "10"), payment(key, "20")));
         assertThat(codes).containsExactlyInAnyOrder(200, 409);

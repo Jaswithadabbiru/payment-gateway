@@ -43,3 +43,7 @@ replay of old keys before rollout. Never restart the old create-mode binary on m
    The Dockerfile runs as root. No production security certification or availability proof.
 4. Measure a specified workload against a seeded database, reporting environment, duration,
    successful commits, errors and latency percentiles separately for new keys and retries.
+
+## CI history
+
+- [Run 9](https://github.com/Jaswithadabbiru/payment-gateway/actions/runs/52511768489) compiled and passed five unit tests. Eight setup errors came from Docker API 1.32 versus minimum 1.40. Updated Testcontainers to 1.21.4.
