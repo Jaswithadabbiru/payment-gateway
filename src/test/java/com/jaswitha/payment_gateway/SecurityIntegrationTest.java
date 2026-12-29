@@ -219,4 +219,42 @@ class SecurityIntegrationTest {
         assertThat(call("/accounts/transfer",token(alice),transfer(a,b),422).body()).isEqualTo(result.body());
         verify(bank).submit(any());
     }
+
+    @Test
+    void ledgerPagesArePrivateAndStableAcrossNewerInserts() throws Exception {
+        var alice = TestCustomer.seed(db,tokens);
+        var bob = TestCustomer.seed(db,tokens);
+        long a = alice.account(db,100), b = bob.account(db,0);
+        String path = "/accounts/" + a + "/ledger";
+        call(path,null,null,401);
+        call(path,token(bob),null,404);
+        call(path+"?before=0",token(alice),null,400);
+        assertThat(json.readTree(call(path,token(alice),null,200).body()).get("entries").size()).isZero();
+        db.update("""
+                INSERT INTO transfer_requests(owner_id,idempotency_key,sender_id,receiver_id,amount,status,historical)
+                SELECT ?, 'page-'||g, ?, ?, 1,'SUCCEEDED',true FROM generate_series(1,55) g
+                """,alice.id(),a,b);
+        db.update("""
+                INSERT INTO transactions(request_owner_id,idempotency_key,account_id,amount,type,timestamp)
+                SELECT owner_id,idempotency_key,CASE WHEN leg='DEBIT' THEN sender_id ELSE receiver_id END,
+                       amount,leg,now() FROM transfer_requests CROSS JOIN (VALUES ('DEBIT'),('CREDIT')) t(leg)
+                WHERE owner_id=?
+                """,alice.id());
+        var first = json.readTree(call(path,token(alice),null,200).body());
+        assertThat(first.get("entries").size()).isEqualTo(50);
+        long cursor = first.get("nextBefore").asLong();
+        assertThat(first.get("entries").get(49).get("id").asLong()).isEqualTo(cursor);
+        when(bank.submit(any())).thenReturn(ExternalBankService.Outcome.ACCEPTED);
+        call("/accounts/transfer",token(alice),transfer(a,b),200);
+        var last = json.readTree(call(path+"?before="+cursor,token(alice),null,200).body());
+        assertThat(last.get("entries").size()).isEqualTo(5);
+        assertThat(last.get("nextBefore").isNull()).isTrue();
+        for (var row : last.get("entries")) {
+            assertThat(row.get("id").asLong()).isLessThan(cursor);
+            assertThat(row.get("type").asText()).isEqualTo("DEBIT");
+            assertThat(row.has("idempotencyKey")).isFalse();
+        }
+        var credits = json.readTree(call("/accounts/"+b+"/ledger",token(bob),null,200).body());
+        assertThat(credits.get("entries").get(0).get("type").asText()).isEqualTo("CREDIT");
+    }
 }

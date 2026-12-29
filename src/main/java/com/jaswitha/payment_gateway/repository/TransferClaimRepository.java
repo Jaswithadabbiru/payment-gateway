@@ -16,7 +16,7 @@ public class TransferClaimRepository {
 
     public record Claim(PaymentStatus payment, boolean fresh) {}
 
-    /** Shares the JPA transaction. Avoid a second read for both new and replayed requests. */
+    /** Shares the JPA transaction. Avoid a separate status read for both new and replayed requests. */
     public Claim claim(long owner, String key, Long sender, Long receiver, BigDecimal amount) {
         var inserted = jdbc.query("""
                 INSERT INTO transfer_requests (owner_id,idempotency_key,sender_id,receiver_id,amount)

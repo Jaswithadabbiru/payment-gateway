@@ -49,6 +49,7 @@ class DatabaseBenchmarkTest {
                     System.out.printf("DB5 index_bytes holds=%d ledger=%d%n",rs.getLong(1),rs.getLong(2));
                 }
                 comparePools(pg);
+                verifyPoolRecovery(pg);
             }
         }
     }
@@ -100,6 +101,21 @@ class DatabaseBenchmarkTest {
         plan(s,stage,"history",HISTORY,9);
         plan(s,stage,"poll",POLL,9);
         plan(s,stage,"audit",AUDIT,5);
+        // Isolate ledger write costs. Roll back each 2,000-leg batch on the disposable fixture.
+        String batch = """
+                INSERT INTO transactions(request_owner_id,idempotency_key,account_id,amount,type,timestamp)
+                SELECT 1,'k'||(100*g),CASE WHEN leg='DEBIT' THEN (100*g-1)%2000+1 ELSE 100*g%2000+1 END,
+                       1,leg,now() FROM generate_series(1,1000) g CROSS JOIN (VALUES ('DEBIT'),('CREDIT')) t(leg)
+                """;
+        var c = s.getConnection();
+        c.setAutoCommit(false);
+        try {
+            plan(s,stage,"insert",batch,7);
+        } finally {
+            c.rollback();
+            c.setAutoCommit(true);
+        }
+        s.execute("VACUUM ANALYZE transactions");
     }
 
     private void plan(Statement s,String stage,String label,String query,int n) throws Exception {
@@ -112,6 +128,7 @@ class DatabaseBenchmarkTest {
                 plan = root.get("Plan");
                 if (i>=0) samples[i] = root.get("Execution Time").asDouble();
             }
+            if (!s.getConnection().getAutoCommit()) s.getConnection().rollback();
         }
         Arrays.sort(samples);
         System.out.printf(Locale.ROOT,
@@ -130,6 +147,27 @@ class DatabaseBenchmarkTest {
         config.setMinimumIdle(size);
         config.setConnectionTimeout(3000);
         return new HikariDataSource(config);
+    }
+
+    private void verifyPoolRecovery(PostgreSQLContainer<?> pg) throws Exception {
+        try (var data = pool(pg,1)) {
+            data.setConnectionTimeout(500);
+            try (var held = data.getConnection()) {
+                held.setAutoCommit(false);
+                try (var sql = held.createStatement()) {
+                    sql.executeUpdate("UPDATE accounts SET balance=0 WHERE id=2");
+                }
+                org.assertj.core.api.Assertions.assertThatThrownBy(data::getConnection)
+                        .isInstanceOf(SQLTransientConnectionException.class);
+            }
+            try (var reused = data.getConnection(); var stmt = reused.createStatement();
+                 var rows = stmt.executeQuery("SELECT balance FROM accounts WHERE id=2")) {
+                assertThat(reused.getAutoCommit()).isTrue();
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getInt(1)).isEqualTo(100000);
+                assertThat(data.getHikariPoolMXBean().getTotalConnections()).isOne();
+            }
+        }
     }
 
     private void comparePools(PostgreSQLContainer<?> pg) throws Exception {
