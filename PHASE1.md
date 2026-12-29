@@ -5,12 +5,12 @@ exception mapping, configuration, Maven build, container, CI, tests and k6 scrip
 
 | Work | Status | Evidence or next check |
 | --- | --- | --- |
-| Duplicate exclusion | Implemented | V2 primary key, TransferClaimRepository and matching-payload replay |
-| Balance isolation | Implemented | AccountService locks both rows in ascending ID order before checking funds. @Version remains in place. |
-| Ledger integrity | Implemented | One leg per key and type. Both legs and balances commit with the claim. The constraint alone cannot require both legs. |
-| Request handling | Implemented | Typed account creation, money bounds, 400 validation, 409 key conflict, generic unexpected error |
-| Regression suite | Pending execution | ConcurrentTransferTest, PaymentIntegrationTest and AccountServiceTest. Maven download unavailable locally, no Docker daemon. |
-| Existing database upgrade | Pending rehearsal | Check legacy rows and retry behavior on a disposable restored copy |
+| Duplicate exclusion | Implemented and tested | V2 primary key, TransferClaimRepository and matching-payload replay |
+| Balance isolation | Implemented and tested | AccountService locks both rows in ascending ID order before checking funds. @Version remains in place. |
+| Ledger integrity | Implemented and tested | One leg per key and type. Both legs and balances commit with the claim. The constraint alone cannot require both legs. |
+| Request handling | Implemented, partial test coverage | Typed account creation, money bounds, 400 validation, 409 key conflict, generic unexpected error |
+| Regression suite | Passed on CI | 16 tests, 0 failures, 0 errors, 0 skipped. See run 10 below. |
+| Existing database upgrade | Synthetic migration passed | Real database restore rehearsal still pending. Check historical keys and balances before deployment. |
 | Performance | Unmeasured | No throughput, latency, availability or load claims. The original k6 script uses a single virtual user and fresh keys. |
 
 ## Why the order matters
@@ -47,3 +47,20 @@ replay of old keys before rollout. Never restart the old create-mode binary on m
 ## CI history
 
 - [Run 9](https://github.com/Jaswithadabbiru/payment-gateway/actions/runs/52511768489) compiled and passed five unit tests. Eight setup errors came from Docker API 1.32 versus minimum 1.40. Updated Testcontainers to 1.21.4.
+- [Run 10](https://github.com/Jaswithadabbiru/payment-gateway/actions/runs/52511981093) at `1589cf8` passed with Java 21 and PostgreSQL 15.20 via Testcontainers. Five Mockito tests, one HTTP integration test, seven transfer scenarios, one context startup and two migration tests. The external bank was mocked.
+
+## Verified outcomes
+
+| Scenario | Observed assertion |
+| --- | --- |
+| Eight concurrent identical requests and a retry with a different decimal scale | All HTTP 200, one bank invocation, one claim, one debit and one credit. Balances 100/50 became 75/75. |
+| One key, competing amounts | One 200 and one 409. Balances match the winner. |
+| Two withdrawals of 80 against 100 | One 200 and one 400. Final balances 20/130. |
+| Opposite directions with keys K and K-CREDIT | Both succeeded. Final balances 80/70. |
+| Bank rejection then retry | No committed changes after rejection. Retry succeeded. |
+| Retry blocked behind a failed owner | PostgreSQL reported a blocked insert before owner release. HTTP 500 then 200, two mock bank calls and one committed pair. |
+| Blank key or excessive precision | HTTP 400, no bank interaction or writes. |
+| Legacy schema | Synthetic pair migrated, direct duplicate claim rejected and orphaned debit migration aborted. |
+
+These checks cover selected interleavings on a single application instance. They do not
+measure sustained traffic, multi-instance availability or external settlement.
