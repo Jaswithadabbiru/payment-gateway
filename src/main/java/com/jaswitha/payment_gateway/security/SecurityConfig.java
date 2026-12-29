@@ -24,7 +24,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/logout", "/accounts", "/accounts/transfer", "/accounts/funding")
                             .hasAuthority("CUSTOMER")
-                        .requestMatchers(HttpMethod.GET, "/accounts/{id}", "/accounts/payments/{id}").hasAuthority("CUSTOMER")
+                        .requestMatchers(HttpMethod.GET, "/accounts/{id}", "/accounts/payments/{id}", "/accounts/{id}/ledger").hasAuthority("CUSTOMER")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(o -> o.opaqueToken(t -> t.introspector(tokens)))
                 .build();

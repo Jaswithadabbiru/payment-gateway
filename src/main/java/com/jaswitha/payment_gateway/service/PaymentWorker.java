@@ -87,8 +87,10 @@ public class PaymentWorker {
             return;
         }
 
-        var low = accounts.findLockedById(Math.min(order.sender(), order.receiver())).orElseThrow();
-        var high = accounts.findLockedById(Math.max(order.sender(), order.receiver())).orElseThrow();
+        var pair = accounts.lockPair(order.sender(), order.receiver());
+        if (pair.size() != 2) throw new IllegalStateException("Missing settlement account");
+        var low = pair.getFirst();
+        var high = pair.getLast();
         var sender = order.sender() < order.receiver() ? low : high;
         var receiver = order.sender() < order.receiver() ? high : low;
         sender.setHeld(sender.getHeld().subtract(order.amount()));

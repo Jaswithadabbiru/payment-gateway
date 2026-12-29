@@ -2,6 +2,8 @@ package com.jaswitha.payment_gateway.service;
 
 import com.jaswitha.payment_gateway.entity.Account;
 import java.util.UUID;
+import java.util.List;
+import java.time.LocalDateTime;
 import com.jaswitha.payment_gateway.exception.AccountNotFoundException;
 import com.jaswitha.payment_gateway.exception.InsufficientBalanceException;
 import com.jaswitha.payment_gateway.repository.AccountRepository;
@@ -64,13 +66,13 @@ public class AccountService {
         if (!accountRepository.existsByIdAndOwnerId(fromId, owner)) {
             throw new AccountNotFoundException("Account not found");
         }
-        if (!claims.claim(owner, key, fromId, toId, amount)) {
-            return byKey(owner, key);
-        }
+        var claim = claims.claim(owner, key, fromId, toId, amount);
+        if (!claim.fresh()) return claim.payment();
 
-        // Use the same lock order for A -> B and B -> A, independent of payment direction.
-        Account low = lock(Math.min(fromId, toId));
-        Account high = lock(Math.max(fromId, toId));
+        var pair = accountRepository.lockPair(fromId,toId);
+        if (pair.size() != 2) throw new AccountNotFoundException("Account not found");
+        Account low = pair.getFirst();
+        Account high = pair.getLast();
         Account sender = fromId < toId ? low : high;
         Account receiver = fromId < toId ? high : low;
         if (sender.getOwnerId() != owner || receiver.getOwnerId() == 0L) {
@@ -89,15 +91,9 @@ public class AccountService {
 
         sender.setHeld(sender.getHeld().add(amount));
         receiver.setIncoming(receiver.getIncoming().add(amount));
-        var payment = byKey(owner, key);
+        var payment = claim.payment();
         db.update("INSERT INTO payment_outbox(payment_id) VALUES (?)", payment.paymentId());
         return payment;
-    }
-
-    private PaymentStatus byKey(long owner, String key) {
-        return db.queryForObject("""
-                SELECT payment_id,status FROM transfer_requests WHERE owner_id=? AND idempotency_key=?
-                """, (rs,i) -> new PaymentStatus(rs.getObject(1,UUID.class),rs.getString(2)),owner,key);
     }
 
     public PaymentStatus status(UUID id) {
@@ -106,9 +102,21 @@ public class AccountService {
                 .orElseThrow(() -> new AccountNotFoundException("Payment not found"));
     }
 
-    private Account lock(Long id) {
-        return accountRepository.findLockedById(id)
-                .orElseThrow(() -> new AccountNotFoundException("Account not found"));
-    }
+    public record Entry(long id, String type, BigDecimal amount, LocalDateTime timestamp) {}
+    public record LedgerPage(List<Entry> entries, Long nextBefore) {}
 
+    @Transactional(readOnly = true)
+    public LedgerPage ledger(long accountId, long before) {
+        if (before <= 0) throw new IllegalArgumentException();
+        if (!accountRepository.existsByIdAndOwnerId(accountId,user.id())) {
+            throw new AccountNotFoundException("Account not found");
+        }
+        var rows = db.query("""
+                SELECT id,type,amount,timestamp FROM transactions
+                WHERE account_id=? AND id<? ORDER BY id DESC LIMIT 51
+                """, (rs,i) -> new Entry(rs.getLong(1),rs.getString(2),
+                rs.getBigDecimal(3),rs.getObject(4,LocalDateTime.class)),accountId,before);
+        if (rows.size() <= 50) return new LedgerPage(rows,null);
+        return new LedgerPage(rows.subList(0,50),rows.get(49).id());
+    }
 }

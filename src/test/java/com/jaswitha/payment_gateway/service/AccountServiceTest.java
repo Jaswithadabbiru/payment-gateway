@@ -5,7 +5,7 @@ import com.jaswitha.payment_gateway.exception.AccountNotFoundException;
 import com.jaswitha.payment_gateway.exception.InsufficientBalanceException;
 import com.jaswitha.payment_gateway.repository.AccountRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
+import com.jaswitha.payment_gateway.repository.TransferClaimRepository.Claim;
 import java.util.UUID;
 
 import com.jaswitha.payment_gateway.repository.TransferClaimRepository;
@@ -18,7 +18,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
-import java.util.Optional;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -43,6 +43,7 @@ class AccountServiceTest {
 
     private Account sender;
     private Account receiver;
+    private final UUID id = UUID.randomUUID();
 
     @BeforeEach
     void setup() {
@@ -66,14 +67,8 @@ class AccountServiceTest {
     @Test
     void shouldReserveAndEnqueueBeforeSettlement() {
 
-        when(claims.claim(anyLong(), anyString(), anyLong(), anyLong(), any())).thenReturn(true);
-
-        when(accountRepository.findLockedById(1L)).thenReturn(Optional.of(sender));
-        when(accountRepository.findLockedById(2L)).thenReturn(Optional.of(receiver));
-
-        UUID id = UUID.randomUUID();
-        when(db.queryForObject(anyString(), org.mockito.ArgumentMatchers.<RowMapper<PaymentStatus>>any(),
-                eq(11L), eq("key-success"))).thenReturn(new PaymentStatus(id, "PENDING"));
+        when(claims.claim(anyLong(), anyString(), anyLong(), anyLong(), any())).thenReturn(new Claim(new PaymentStatus(id,"PENDING"),true));
+        when(accountRepository.lockPair(1L,2L)).thenReturn(List.of(sender,receiver));
 
         accountService.transfer(1L, 2L,
                 new BigDecimal("100"),
@@ -88,10 +83,8 @@ class AccountServiceTest {
     @Test
     void shouldThrowInsufficientBalance() {
 
-        when(claims.claim(anyLong(), anyString(), anyLong(), anyLong(), any())).thenReturn(true);
-
-        when(accountRepository.findLockedById(1L)).thenReturn(Optional.of(sender));
-        when(accountRepository.findLockedById(2L)).thenReturn(Optional.of(receiver));
+        when(claims.claim(anyLong(), anyString(), anyLong(), anyLong(), any())).thenReturn(new Claim(new PaymentStatus(id,"PENDING"),true));
+        when(accountRepository.lockPair(1L,2L)).thenReturn(List.of(sender,receiver));
 
         assertThrows(InsufficientBalanceException.class, () ->
                 accountService.transfer(1L, 2L,
@@ -102,9 +95,8 @@ class AccountServiceTest {
     @Test
     void shouldThrowAccountNotFound() {
 
-        when(claims.claim(anyLong(), anyString(), anyLong(), anyLong(), any())).thenReturn(true);
-
-        when(accountRepository.findLockedById(1L)).thenReturn(Optional.empty());
+        when(claims.claim(anyLong(), anyString(), anyLong(), anyLong(), any())).thenReturn(new Claim(new PaymentStatus(id,"PENDING"),true));
+        when(accountRepository.lockPair(1L,2L)).thenReturn(List.of());
 
         assertThrows(AccountNotFoundException.class, () ->
                 accountService.transfer(1L, 2L,
@@ -115,12 +107,11 @@ class AccountServiceTest {
     @Test
     void shouldThrowCurrencyMismatch() {
 
-        when(claims.claim(anyLong(), anyString(), anyLong(), anyLong(), any())).thenReturn(true);
+        when(claims.claim(anyLong(), anyString(), anyLong(), anyLong(), any())).thenReturn(new Claim(new PaymentStatus(id,"PENDING"),true));
 
         receiver.setCurrency("USD");
 
-        when(accountRepository.findLockedById(1L)).thenReturn(Optional.of(sender));
-        when(accountRepository.findLockedById(2L)).thenReturn(Optional.of(receiver));
+        when(accountRepository.lockPair(1L,2L)).thenReturn(List.of(sender,receiver));
 
         assertThrows(RuntimeException.class, () ->
                 accountService.transfer(1L, 2L,
@@ -131,9 +122,8 @@ class AccountServiceTest {
     @Test
     void replayReturnsOriginalPaymentWithoutReservingAgain() {
         var prior = new PaymentStatus(UUID.randomUUID(), "DECLINED");
-        when(db.queryForObject(anyString(), org.mockito.ArgumentMatchers.<RowMapper<PaymentStatus>>any(),
-                eq(11L), eq("retry"))).thenReturn(prior);
+        when(claims.claim(11L,"retry",1L,2L,BigDecimal.ONE)).thenReturn(new Claim(prior,false));
         assertEquals(prior, accountService.transfer(1L,2L,BigDecimal.ONE,"retry"));
-        verify(accountRepository, never()).findLockedById(anyLong());
+        verify(accountRepository, never()).lockPair(anyLong(),anyLong());
     }
 }

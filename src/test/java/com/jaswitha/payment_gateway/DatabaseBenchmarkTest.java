@@ -40,8 +40,15 @@ class DatabaseBenchmarkTest {
                  var sql = conn.createStatement()) {
                 seed(sql);
                 report(sql,"V5");
-                // Alternate pool and query order to reduce systematic warmup bias.
-                for (int size : new int[]{10,4,6}) runPool(pg,size);
+                migrate(pg,"6");
+                report(sql,"V6");
+                try (var rs = sql.executeQuery("""
+                        SELECT pg_relation_size('open_transfer_holds'),pg_relation_size('account_ledger_page')
+                        """)) {
+                    rs.next();
+                    System.out.printf("DB5 index_bytes holds=%d ledger=%d%n",rs.getLong(1),rs.getLong(2));
+                }
+                comparePools(pg);
             }
         }
     }
@@ -114,7 +121,7 @@ class DatabaseBenchmarkTest {
                 plan.findValuesAsText("Node Type"),plan.findValuesAsText("Index Name"),Arrays.toString(samples));
     }
 
-    private void runPool(PostgreSQLContainer<?> pg,int size) throws Exception {
+    private HikariDataSource pool(PostgreSQLContainer<?> pg,int size) {
         var config = new HikariConfig();
         config.setJdbcUrl(pg.getJdbcUrl());
         config.setUsername(pg.getUsername());
@@ -122,13 +129,18 @@ class DatabaseBenchmarkTest {
         config.setMaximumPoolSize(size);
         config.setMinimumIdle(size);
         config.setConnectionTimeout(3000);
-        try (var pool = new HikariDataSource(config);
-             var clients = Executors.newFixedThreadPool(CLIENTS)) {
-            for (boolean hot : new boolean[]{false,true}) {
-                for (int round=-1;round<3;round++) {
-                    for (int i=0;i<2;i++) {
-                        boolean pair = (round+i)%2==0;
-                        trial(pool,clients,hot,pair,round);
+        return new HikariDataSource(config);
+    }
+
+    private void comparePools(PostgreSQLContainer<?> pg) throws Exception {
+        try (var ten=pool(pg,10); var four=pool(pg,4); var six=pool(pg,6);
+             var clients=Executors.newFixedThreadPool(CLIENTS)) {
+            var pools=List.of(ten,four,six);
+            for (int round=-2;round<6;round++) {
+                for (int p=0;p<pools.size();p++) {
+                    var pool=pools.get(Math.floorMod(p+round,pools.size()));
+                    for (boolean hot:new boolean[]{false,true}) {
+                        for (int i=0;i<2;i++) trial(pool,clients,hot,(round+i)%2==0,round);
                     }
                 }
             }
@@ -137,9 +149,10 @@ class DatabaseBenchmarkTest {
 
     private void trial(HikariDataSource pool,ExecutorService clients,boolean hot,boolean pair,int round)
             throws Exception {
-        int loops = round<0 ? 15 : 50;
+        int loops = round<0 ? 30 : 50;
         long[] total = new long[CLIENTS*loops], wait = new long[total.length];
-        var gate = new CyclicBarrier(CLIENTS+1);
+        long[] clock = new long[1];
+        var gate = new CyclicBarrier(CLIENTS+1,() -> clock[0]=System.nanoTime());
         List<Future<Void>> tasks = new ArrayList<>();
         for (int i=0;i<CLIENTS;i++) {
             final int client = i;
@@ -175,9 +188,8 @@ class DatabaseBenchmarkTest {
             }));
         }
         gate.await(10,TimeUnit.SECONDS);
-        long start=System.nanoTime();
         for (var task:tasks) task.get(30,TimeUnit.SECONDS);
-        long elapsed=System.nanoTime()-start;
+        long elapsed=System.nanoTime()-clock[0];
         if (round<0) return;
         Arrays.sort(total);
         Arrays.sort(wait);

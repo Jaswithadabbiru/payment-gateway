@@ -64,6 +64,12 @@ public class AccountController {
                 accountService.createAccount(request.name(), request.currency())));
     }
 
+    @GetMapping("/{id}/ledger")
+    public AccountService.LedgerPage ledger(@PathVariable long id,
+            @RequestParam(required = false) Long before) {
+        return accountService.ledger(id, before == null ? Long.MAX_VALUE : before);
+    }
+
     @GetMapping("/{id}")
     public AccountView account(@PathVariable Long id) {
         return AccountView.of(accountService.getAccount(id));
