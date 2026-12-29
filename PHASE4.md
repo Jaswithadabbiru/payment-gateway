@@ -1,5 +1,6 @@
 # Phase 4 implementation tracker
 
+[Phase 5](PHASE5.md) covers database pooling, indexes and reconciliation measurements.
 [PR 4](https://github.com/Jaswithadabbiru/payment-gateway/pull/4) builds on Phase 3 at 6ba3050.
 [Phase 4 changes only](https://github.com/Jaswithadabbiru/payment-gateway/compare/6ba3050...phase-4/provider-resilience).
 The previous [payment states and reconciliation procedure](PHASE3.md) still apply.

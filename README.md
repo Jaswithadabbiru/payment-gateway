@@ -79,3 +79,16 @@ same request. Logout remains accessible. Limits are local to each instance.
 
 Configuration is in src/main/resources/application.yaml. The k6 script may reach
 the demo write limit. Report rate-limited responses separately from settlements.
+
+## Database performance and transfer history
+
+See [Phase 5 measurements and implementation tracker](PHASE5.md) for the full
+benchmark recipe, trade-offs and release checklist. Set DB_POOL_SIZE per JVM
+(default 10). Budget connections across all replicas and other database clients.
+
+Authenticated owners can fetch GET /accounts/{id}/ledger. This returns up to
+50 posted transfer entries in descending ledger ID order. Pass the returned
+nextBefore value as ?before=... for the next page and stop when it is null.
+This view covers transfer debits and credits only. It excludes funding receipts,
+pending holds and declined payments. Pages are independent reads, not a frozen
+snapshot. Refresh from the first page to see recent commits.
