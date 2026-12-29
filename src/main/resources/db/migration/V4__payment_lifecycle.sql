@@ -5,10 +5,12 @@ ALTER TABLE accounts
 
 -- Phase 2 only committed successful claims. Never dispatch historical transfers.
 ALTER TABLE transfer_requests
+    ADD COLUMN historical boolean NOT NULL DEFAULT true,
     ADD COLUMN payment_id uuid NOT NULL DEFAULT gen_random_uuid() UNIQUE,
     ADD COLUMN status text NOT NULL DEFAULT 'SUCCEEDED'
         CHECK (status IN ('PENDING','REVIEW','SUCCEEDED','DECLINED')),
     ADD COLUMN updated_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE transfer_requests ALTER COLUMN historical SET DEFAULT false;
 ALTER TABLE transfer_requests ALTER COLUMN status SET DEFAULT 'PENDING';
 
 CREATE TABLE payment_outbox (

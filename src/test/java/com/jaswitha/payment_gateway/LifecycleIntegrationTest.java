@@ -154,4 +154,22 @@ class LifecycleIntegrationTest {
         worker.dispatch(id);
         check(id,"SUCCEEDED",75,0,2,0);
     }
+
+    @Test
+    void reconciliationDetectsDriftWithoutMutatingBalances() {
+        UUID id = reserve();
+        worker.dispatch(id);
+        String issues = "SELECT reason FROM payment_exceptions WHERE account_id=?";
+        assertThat(db.queryForList(issues,String.class,a)).isEmpty();
+        tx.executeWithoutResult(status -> {
+            db.update("UPDATE accounts SET held=2 WHERE id=?",a);
+            db.update("UPDATE transactions SET amount=10 WHERE account_id=?",a);
+            db.update("UPDATE simulated_bank SET outcome='DECLINED' WHERE payment_id=?",id);
+            assertThat(db.queryForList(issues,String.class,a)).containsExactlyInAnyOrder(
+                    "LEDGER_MISMATCH","HOLD_MISMATCH","PROVIDER_MISMATCH");
+            assertThat(db.queryForObject("SELECT balance FROM accounts WHERE id=?",Integer.class,a)).isEqualTo(75);
+            status.setRollbackOnly();
+        });
+        check(id,"SUCCEEDED",75,0,2,0);
+    }
 }

@@ -2,7 +2,7 @@
 # Payment Gateway
 
 Java 21 / Spring Boot 3 demo of local account transfers on PostgreSQL.
-The bank is a random failure simulator. Local development only. Do not expose this demo publicly or use real funds.
+The bank is a durable local simulator, which accepts new orders by default. Local development only. Do not expose this demo publicly or use real funds.
 
 ## Run
 
@@ -25,7 +25,9 @@ Never commit passwords or access tokens.
 | POST /auth/login | username and password | 200 with accessToken |
 | POST /accounts | name and currency, e.g. INR | 201 with zero balance |
 | GET /accounts/{id} | No body | 200 for the owner |
-| POST /accounts/transfer | See below | 200 |
+| POST /accounts/funding | reference UUID | 200 on verified receipt redemption |
+| POST /accounts/transfer | See below | 200 settled or 202 awaiting decision |
+| GET /accounts/payments/{id} | Payment UUID | 200 for the sender's owner |
 | POST /auth/logout | No body | 204 revokes the presented token |
 
 Registration and login are public. All other routes above require
@@ -42,12 +44,27 @@ POST JSON to `/accounts/transfer` with existing account IDs.
 {"fromAccountId":1,"toAccountId":2,"amount":10.00,"idempotencyKey":"order-391"}
 ```
 
-A successful retry returns the same HTTP 200 text. Reusing a committed key with
-different account IDs or amount returns 409. Keys are scoped to the authenticated customer, case-sensitive and
-retained indefinitely. Only successful transfers consume a key. Use the same key
-after an ambiguous timeout. Money accepts up to 15 integer and 4 fractional digits.
+The response contains paymentId and status. SUCCEEDED returns 200, PENDING and REVIEW
+return 202, and DECLINED returns 422. Poll the status route or retry the identical
+request after a timeout. Reusing a committed key with different owned accounts
+or amount returns 409. Keys are scoped to one customer, case-sensitive and retained
+even on decline. Money accepts up to 15 integer and 4 fractional digits.
+The account view shows posted balance and available funds after holds.
 
-Only the sender's owner can initiate a payment. Receiving funds does not grant
-access to the sender's details. There is no public funding endpoint. Tests create
-funded fixtures in an isolated database. For the k6 smoke script, provide
-ACCESS_TOKEN, FROM_ID and TO_ID for a disposable local fixture only.
+## Funding and recovery
+
+On a disposable local database, a trusted operator imports an independently verified
+settlement once, using its stable UUID. Example for a test INR account with ID 1:
+
+```sh
+psql -d kinexys -v reference=393cb80f-437d-49b6-aad0-4a18833fb362 -v account_id=1 -v amount=100.00 -v currency=INR -f ops/import_verified_receipt.sql
+```
+
+The owner redeems it with POST /accounts/funding and JSON
+`{"reference":"393cb80f-437d-49b6-aad0-4a18833fb362"}`.
+Only the importer determines the amount and destination. Receipt verification
+is external to this demo. Never grant customers SQL access.
+
+See [Phase 3 tracker](PHASE3.md) for migration, recovery and reconciliation.
+The k6 smoke script requires ACCESS_TOKEN, FROM_ID and TO_ID for a disposable
+local fixture. It checks immediate success only and is not a settlement benchmark.

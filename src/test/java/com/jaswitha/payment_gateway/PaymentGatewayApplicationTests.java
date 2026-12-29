@@ -43,6 +43,7 @@ class PaymentGatewayApplicationTests {
                 SELECT count(*) FROM legacy.transactions WHERE idempotency_key='abc'
                 """, Integer.class)).isEqualTo(2);
         assertThat(sql.queryForObject("SELECT count(*) FROM legacy.payment_outbox", Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT count(*) FROM legacy.payment_exceptions", Integer.class)).isZero();
         assertThatThrownBy(() -> sql.update("""
                 INSERT INTO legacy.transfer_requests VALUES ('abc', 1, 2, 10, 0)
                 """)).isInstanceOf(DuplicateKeyException.class);
