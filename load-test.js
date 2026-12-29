@@ -19,7 +19,7 @@ function scenario() {
     if (cfg.name === 'quota') {
         return { ...common, executor:'per-vu-iterations', vus:1, iterations:65, maxDuration:'60s' };
     }
-    if (cfg.name === 'spike') {
+    if (cfg.rate > 0) {
         return { ...common, executor:'constant-arrival-rate', rate:cfg.rate, timeUnit:'1s',
             duration: cfg.seconds + 's', preAllocatedVUs:cfg.vus, maxVUs:cfg.vus };
     }
@@ -57,7 +57,7 @@ export default function () {
     if (!id) { count.errors.add(1); return; }
     let state = r.json('status');
     while (state === 'PENDING' && Date.now()-start < 35000) {
-        sleep(0.1);
+        sleep(Date.now()-start < 2000 ? 0.1 : 0.25);
         count.polls.add(1);
         r = http.get(base+'payments/'+id, {headers:params.headers, timeout:'10s', tags:{name:'status'}});
         if (r.status !== 200 || r.json('paymentId') !== id) { count.errors.add(1); return; }

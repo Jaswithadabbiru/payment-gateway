@@ -41,7 +41,25 @@ class PaymentLoadTest {
                 db.queryForObject("SHOW server_version",String.class));
         stage("warmup",4,4,0,64);
         stage("quota",1,0,0,1);
-        stage("independent",4,6,0,128);
+        if (!Boolean.parseBoolean(System.getProperty("payments.load.full","true"))) {
+            stage("smoke",4,6,0,256);
+            return;
+        }
+        stage("single",1,10,0,256);
+        stage("independent",4,12,0,512);
+        stage("parallel",16,12,0,512);
+        stage("merchant",16,12,0,512);
+        stage("retry",16,12,0,512);
+        stage("stress64",64,12,0,512);
+        stage("stress128",128,12,0,512);
+        stage("rate50",64,12,50,256);
+        stage("rate100",64,12,100,256);
+        stage("rate200",64,12,200,256);
+        stage("rate400",64,12,400,256);
+        stage("spike",128,6,1000,512);
+        stage("recovery",4,12,0,512);
+        stage("sustained",64,60,100,512);
+        System.out.println("LOAD6 full suite verified");
     }
 
     private void stage(String name,int vus,int seconds,int rate,int customers) throws Exception {
@@ -80,6 +98,7 @@ class PaymentLoadTest {
         r.put("maxActive",maxActive.get()).put("maxWaiting",maxWaiting.get())
                 .put("samples",samples.get()).put("noIdleSamples",full.get());
         System.out.println("LOAD6 client "+r);
+        assertThat(r.required("name").asText()).isEqualTo(name);
         long completed = r.required("completed").asLong();
         long started = r.required("started").asLong();
         assertThat(started).isPositive().isEqualTo(r.required("iterations").asLong());
@@ -88,11 +107,19 @@ class PaymentLoadTest {
         assertThat(completed).isPositive().isEqualTo(started-r.get("limited").asLong());
         assertThat(r.get("immediate").asLong()+r.get("pending").asLong()).isEqualTo(completed);
         assertThat(r.get("replays").asLong()).isEqualTo(name.equals("retry") ? (started+4)/5 : 0L);
+        assertThat(r.required("dropped").asLong()).isNotNegative();
+        if (rate>0) {
+            assertThat(started+r.get("dropped").asLong()).isBetween((long) rate*seconds-2, (long) rate*seconds+2);
+        }
         long current = number("SELECT count(*) FROM transfer_requests");
         assertThat(current-prior).isEqualTo(completed);
         assertThat(db.queryForObject("""
                 SELECT count(*) FROM transfer_requests WHERE idempotency_key LIKE ? AND status='SUCCEEDED'
                 """,Long.class,name+"-%")).isEqualTo(completed);
+        assertThat(db.queryForObject("""
+                SELECT count(*) FROM transfer_requests WHERE idempotency_key LIKE ?
+                AND (amount<>1 OR sender_id=receiver_id)
+                """,Long.class,name+"-%")).isZero();
         assertThat(number("SELECT count(*) FROM simulated_bank WHERE outcome='ACCEPTED'")).isEqualTo(current);
         assertThat(number("SELECT count(*) FROM transactions")).isEqualTo(2*current);
         assertThat(number("SELECT count(*) FROM payment_outbox")).isZero();
@@ -108,6 +135,7 @@ class PaymentLoadTest {
                 """)).isZero();
         double elapsed = r.required("elapsedMs").asDouble();
         assertThat(elapsed).isPositive();
+        r.put("customers",customers);
         r.put("verifiedSettlements",current-prior).put("tps",1000.0*completed/elapsed);
         System.out.println("LOAD6 verified "+r);
     }
