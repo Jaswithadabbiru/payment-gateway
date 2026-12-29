@@ -1,5 +1,7 @@
 # Phase 1 implementation tracker
 
+Historical snapshot. See [Phase 2](PHASE2.md) for current ownership rules, migration and test evidence.
+
 Baseline `4aedade` on main. Reviewed the controller, service, models, repositories,
 exception mapping, configuration, Maven build, container, CI, tests and k6 script.
 

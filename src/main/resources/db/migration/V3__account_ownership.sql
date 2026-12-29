@@ -31,3 +31,8 @@ ALTER TABLE transactions
     ADD CONSTRAINT ledger_request_fk FOREIGN KEY (request_owner_id, idempotency_key)
         REFERENCES transfer_requests(owner_id, idempotency_key),
     ADD CONSTRAINT one_leg_per_type UNIQUE (request_owner_id, idempotency_key, type);
+
+-- Even a direct insert must bind the request to the sender's actual owner.
+ALTER TABLE accounts ADD CONSTRAINT account_owner_pair UNIQUE (id, owner_id);
+ALTER TABLE transfer_requests ADD CONSTRAINT sender_ownership
+    FOREIGN KEY (sender_id, owner_id) REFERENCES accounts(id, owner_id);

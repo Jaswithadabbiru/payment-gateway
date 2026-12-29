@@ -27,19 +27,23 @@ class PaymentGatewayApplicationTests {
     void migrationPreservesLegacyKeysAndRejectsDuplicateClaims() {
         Flyway.configure().dataSource(dataSource).schemas("legacy").target("1").load().migrate();
         sql.update("""
+                INSERT INTO legacy.accounts (id, name, currency, balance, version)
+                VALUES (1, 'Sender', 'INR', 95, 1), (2, 'Receiver', 'INR', 5, 1)
+                """);
+        sql.update("""
                 INSERT INTO legacy.transactions(account_id,amount,type,timestamp,idempotency_key)
                 VALUES (1,5,'DEBIT',now(),'abc'), (2,5,'CREDIT',now(),'abc-CREDIT')
                 """);
         Flyway.configure().dataSource(dataSource).schemas("legacy").load().migrate();
         assertThat(sql.queryForObject("""
                 SELECT count(*) FROM legacy.transfer_requests WHERE idempotency_key='abc'
-                AND sender_id=1 AND receiver_id=2 AND amount=5
+                AND sender_id=1 AND receiver_id=2 AND amount=5 AND owner_id=0
                 """, Integer.class)).isEqualTo(1);
         assertThat(sql.queryForObject("""
                 SELECT count(*) FROM legacy.transactions WHERE idempotency_key='abc'
                 """, Integer.class)).isEqualTo(2);
         assertThatThrownBy(() -> sql.update("""
-                INSERT INTO legacy.transfer_requests VALUES ('abc', 3, 4, 10, 0)
+                INSERT INTO legacy.transfer_requests VALUES ('abc', 1, 2, 10, 0)
                 """)).isInstanceOf(DuplicateKeyException.class);
     }
 

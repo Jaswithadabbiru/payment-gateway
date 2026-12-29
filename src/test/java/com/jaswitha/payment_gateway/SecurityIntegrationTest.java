@@ -132,6 +132,19 @@ class SecurityIntegrationTest {
     }
 
     @Test
+    void databaseRejectsClaimsForAnotherCustomersSender() {
+        var alice = TestCustomer.seed(db, tokens);
+        var bob = TestCustomer.seed(db, tokens);
+        long a = alice.account(db,100), b = bob.account(db,50);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> db.update("""
+                INSERT INTO transfer_requests(owner_id,idempotency_key,sender_id,receiver_id,amount)
+                VALUES (?,?,?,?,10)
+                """, bob.id(), name, a, b))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class)
+                .hasStackTraceContaining("sender_ownership");
+    }
+
+    @Test
     void historicalAccountsAreFrozenInBothDirections() throws Exception {
         var alice = TestCustomer.seed(db, tokens);
         long a = alice.account(db,100);
