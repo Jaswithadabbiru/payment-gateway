@@ -17,11 +17,22 @@ public class Account {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(nullable = false, updatable = false)
+    private Long ownerId;
+
     @Column(nullable = false)
     private String name;
 
     @Column(nullable = false, precision = 19, scale = 4)
     private BigDecimal balance;
+
+    @Builder.Default
+    @Column(nullable = false, precision = 19, scale = 4)
+    private BigDecimal held = BigDecimal.ZERO;
+
+    @Builder.Default
+    @Column(nullable = false, precision = 19, scale = 4)
+    private BigDecimal incoming = BigDecimal.ZERO;
 
     @Column(nullable = false)
     private String currency;
