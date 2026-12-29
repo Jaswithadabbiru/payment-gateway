@@ -157,4 +157,66 @@ class SecurityIntegrationTest {
                 Integer.class, name)).isZero();
         verifyNoInteractions(bank);
     }
+
+    @Test
+    void fundingRequiresAnOwnedVerifiedReceiptAndCannotMintMoney() throws Exception {
+        var c = TestCustomer.seed(db,tokens);
+        var other = TestCustomer.seed(db,tokens);
+        long account = c.account(db,0);
+        UUID ref = UUID.randomUUID();
+        var body = Map.of("reference",ref);
+        String path = "/accounts/funding";
+        call(path,null,body,401);
+        call(path,token(c),body,404);
+        db.update("INSERT INTO funding_receipts(reference,account_id,amount,currency) VALUES (?,?,75,'INR')",
+                ref,account);
+        call(path,token(other),body,404);
+        call(path,token(c),Map.of("reference",ref,"amount",1000),400);
+        assertThat(db.queryForObject("SELECT balance FROM accounts WHERE id=?",Integer.class,account)).isZero();
+        var gate = new java.util.concurrent.CyclicBarrier(2);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<String> redeem = () -> {
+                gate.await(5,java.util.concurrent.TimeUnit.SECONDS);
+                return call(path,token(c),body,200).body();
+            };
+            var first = pool.submit(redeem);
+            var second = pool.submit(redeem);
+            assertThat(first.get()).isEqualTo(second.get());
+        }
+        call(path,token(c),body,200);
+        assertThat(db.queryForObject("SELECT balance FROM accounts WHERE id=?",Integer.class,account)).isEqualTo(75);
+        assertThat(db.queryForObject("SELECT count(*) FROM funding_credits WHERE reference=?",Integer.class,ref)).isOne();
+    }
+
+    @Test
+    void invalidCurrencyAndOverflowCannotConsumeReceipts() throws Exception {
+        var c = TestCustomer.seed(db,tokens);
+        long account = c.account(db,1);
+        for (String currency : List.of("USD","INR")) {
+            UUID ref = UUID.randomUUID();
+            db.update("""
+                    INSERT INTO funding_receipts(reference,account_id,amount,currency)
+                    VALUES (?,?,999999999999999.9999,?)
+                    """,ref,account,currency);
+            call("/accounts/funding",token(c),Map.of("reference",ref),400);
+        }
+        assertThat(db.queryForObject("SELECT count(*) FROM funding_credits WHERE account_id=?",Integer.class,account)).isZero();
+        assertThat(db.queryForObject("SELECT balance FROM accounts WHERE id=?",Integer.class,account)).isOne();
+    }
+
+    @Test
+    void onlyInitiatorCanPollAndDeclinedPaymentCannotRestart() throws Exception {
+        var alice = TestCustomer.seed(db,tokens);
+        var bob = TestCustomer.seed(db,tokens);
+        long a = alice.account(db,100), b = bob.account(db,0);
+        when(bank.submit(any())).thenReturn(ExternalBankService.Outcome.DECLINED);
+        var result = call("/accounts/transfer",token(alice),transfer(a,b),422);
+        var id = json.readTree(result.body()).get("paymentId").asText();
+        String path = "/accounts/payments/" + id;
+        call(path,null,null,401);
+        call(path,token(bob),null,404);
+        assertThat(call(path,token(alice),null,200).body()).contains("DECLINED");
+        assertThat(call("/accounts/transfer",token(alice),transfer(a,b),422).body()).isEqualTo(result.body());
+        verify(bank).submit(any());
+    }
 }
