@@ -1,5 +1,6 @@
 # Phase 5 implementation tracker
 
+See [Phase 6](PHASE6.md) for authenticated end-to-end transfer workloads and settlement measurements.
 [PR 5](https://github.com/Jaswithadabbiru/payment-gateway/pull/5) · [Changes since Phase 4](https://github.com/Jaswithadabbiru/payment-gateway/compare/7922a0f...phase-5/database-performance) · [Benchmark results](benchmarks/RESULTS.md)
 
 ## Decisions

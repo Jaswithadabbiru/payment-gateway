@@ -66,8 +66,7 @@ Only the importer determines the amount and destination. Receipt verification
 is external to this demo. Never grant customers SQL access.
 
 See [Phase 3 tracker](PHASE3.md) for migration, recovery and reconciliation.
-The k6 smoke script requires ACCESS_TOKEN, FROM_ID and TO_ID for a disposable
-local fixture. It checks immediate success only and is not a settlement benchmark.
+The Phase 6 load harness generates disposable authenticated accounts. No personal tokens are needed.
 
 ## Phase 4 resilience
 
@@ -77,8 +76,7 @@ A 202 response means the payment remains unresolved. Keep the original key and
 poll the payment status. For HTTP 429, wait for Retry-After before retrying the
 same request. Logout remains accessible. Limits are local to each instance.
 
-Configuration is in src/main/resources/application.yaml. The k6 script may reach
-the demo write limit. Report rate-limited responses separately from settlements.
+Configuration is in src/main/resources/application.yaml. The k6 quota check verifies that excess requests are rejected before settlement.
 
 ## Database performance and transfer history
 
@@ -92,3 +90,20 @@ nextBefore value as ?before=... for the next page and stop when it is null.
 This view covers transfer debits and credits only. It excludes funding receipts,
 pending holds and declined payments. Pages are independent reads, not a frozen
 snapshot. Refresh from the first page to see recent commits.
+
+## End-to-end load and stress tests
+
+See [Phase 6](PHASE6.md) for test conditions and [measured results](benchmarks/load/RESULTS.md).
+Run on Linux with Java 21, Docker Engine, Docker CLI and host networking. The
+test starts a loopback Spring Boot server and an isolated PostgreSQL Testcontainer.
+The k6 script is a template populated by PaymentLoadTest over standard input.
+Do not run it directly or supply production credentials.
+
+```sh
+sh mvnw -Dtest=PaymentLoadTest -Dpayments.load.full=true test > /tmp/gateway-load.log
+python3 benchmarks/load/summarize.py /tmp/gateway-load.log
+```
+
+Check that Maven completed successfully before publishing figures. The summarizer
+rejects missing stages, mismatched counts or missing final verification. Use a
+fresh runner and repeat full trials before changing production limits.

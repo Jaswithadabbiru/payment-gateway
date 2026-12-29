@@ -41,7 +41,16 @@ class PaymentLoadTest {
                 db.queryForObject("SHOW server_version",String.class));
         stage("warmup",4,4,0,64);
         stage("quota",1,0,0,1);
-        if (!Boolean.parseBoolean(System.getProperty("payments.load.full","true"))) {
+        if (Boolean.parseBoolean(System.getProperty("payments.load.capacity","true"))) {
+            stage("baseline",4,10,0,512);
+            stage("hold200",64,60,200,512);
+            stage("hold400",64,60,400,768);
+            stage("rate600",64,12,600,512);
+            stage("rate800",64,12,800,512);
+            System.out.println("LOAD6 capacity suite verified");
+            return;
+        }
+        if (!Boolean.parseBoolean(System.getProperty("payments.load.full","false"))) {
             stage("smoke",4,6,0,256);
             return;
         }
