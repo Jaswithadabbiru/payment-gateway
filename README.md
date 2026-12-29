@@ -97,11 +97,15 @@ See [Phase 6](PHASE6.md) for test conditions and [measured results](benchmarks/l
 Run on Linux with Java 21, Docker Engine, Docker CLI and host networking. The
 test starts a loopback Spring Boot server and an isolated PostgreSQL Testcontainer.
 The k6 script is a template populated by PaymentLoadTest over standard input.
-Do not run it directly or supply production credentials.
+Do not run it directly or supply production credentials. Regular tests run a short
+smoke profile. Run the complete scenario sweep and the additional fixed-rate
+capacity profile separately with the following commands.
 
 ```sh
 sh mvnw -Dtest=PaymentLoadTest -Dpayments.load.full=true test > /tmp/gateway-load.log
 python3 benchmarks/load/summarize.py /tmp/gateway-load.log
+sh mvnw -Dtest=PaymentLoadTest -Dpayments.load.capacity=true test > /tmp/gateway-capacity.log
+python3 benchmarks/load/summarize.py /tmp/gateway-capacity.log
 ```
 
 Check that Maven completed successfully before publishing figures. The summarizer

@@ -41,7 +41,7 @@ class PaymentLoadTest {
                 db.queryForObject("SHOW server_version",String.class));
         stage("warmup",4,4,0,64);
         stage("quota",1,0,0,1);
-        if (Boolean.parseBoolean(System.getProperty("payments.load.capacity","true"))) {
+        if (Boolean.parseBoolean(System.getProperty("payments.load.capacity","false"))) {
             stage("baseline",4,10,0,512);
             stage("hold200",64,60,200,512);
             stage("hold400",64,60,400,768);
@@ -78,7 +78,10 @@ class PaymentLoadTest {
         long merchant = TestCustomer.seed(db,tokens).account(db,0);
         for (int i=0;i<customers;i++) {
             var customer = TestCustomer.seed(db,tokens);
-            long sender = db.queryForObject("INSERT INTO accounts(name,currency,balance,version,owner_id) VALUES ('sender','INR',10000,0,?) RETURNING id",Long.class,customer.id());
+            long sender = db.queryForObject("""
+                    INSERT INTO accounts(name,currency,balance,version,owner_id)
+                    VALUES ('sender','INR',10000,0,?) RETURNING id
+                    """,Long.class,customer.id());
             long recipient = name.equals("merchant") ? merchant : customer.account(db,0);
             profiles.addObject().put("from",sender).put("to",recipient)
                     .put("auth",customer.headers().getFirst("Authorization"));
