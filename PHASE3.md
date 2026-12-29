@@ -1,5 +1,6 @@
 # Phase 3 implementation tracker
 
+See [Phase 4](PHASE4.md) for revised retry timing, review classification and overload handling.
 Built on [Phase 2](PHASE2.md) at feaf4eb. [Phase 3 changes](https://github.com/Jaswithadabbiru/payment-gateway/compare/feaf4eb...phase-3/payment-lifecycle) · [API and local setup](README.md).
 The bank is simulated. No customer data, real deposits or external settlement are involved.
 

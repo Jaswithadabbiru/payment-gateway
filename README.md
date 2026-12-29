@@ -68,3 +68,14 @@ is external to this demo. Never grant customers SQL access.
 See [Phase 3 tracker](PHASE3.md) for migration, recovery and reconciliation.
 The k6 smoke script requires ACCESS_TOKEN, FROM_ID and TO_ID for a disposable
 local fixture. It checks immediate success only and is not a settlement benchmark.
+
+## Phase 4 resilience
+
+See the [resilience tracker and failure examples](PHASE4.md) for provider limits,
+circuit breaking and retry behavior. The provider is still a local simulator.
+A 202 response means the payment remains unresolved. Keep the original key and
+poll the payment status. For HTTP 429, wait for Retry-After before retrying the
+same request. Logout remains accessible. Limits are local to each instance.
+
+Configuration is in src/main/resources/application.yaml. The k6 script may reach
+the demo write limit. Report rate-limited responses separately from settlements.
