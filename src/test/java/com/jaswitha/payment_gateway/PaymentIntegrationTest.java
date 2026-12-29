@@ -31,11 +31,15 @@ class PaymentIntegrationTest {
     @Autowired
     private AccountRepository accountRepository;
 
+    @Autowired com.jaswitha.payment_gateway.security.TokenStore tokens;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate db;
+
     @MockBean
     private ExternalBankService externalBankService;
 
     @Test
     void shouldTransferMoneySuccessfully() {
+        var customer = TestCustomer.seed(db, tokens);
 
         // Mock external rail so it does NOT throw exception
         doNothing().when(externalBankService).processPayment();
@@ -43,7 +47,7 @@ class PaymentIntegrationTest {
 
         // Create accounts
         Account sender = accountRepository.save(
-                Account.builder()
+                Account.builder().ownerId(customer.id())
                         .name("Alice")
                         .balance(new BigDecimal("1000"))
                         .currency("INR")
@@ -51,7 +55,7 @@ class PaymentIntegrationTest {
         );
 
         Account receiver = accountRepository.save(
-                Account.builder()
+                Account.builder().ownerId(customer.id())
                         .name("Bob")
                         .balance(new BigDecimal("500"))
                         .currency("INR")
@@ -66,7 +70,7 @@ class PaymentIntegrationTest {
                 .idempotencyKey(java.util.UUID.randomUUID().toString())
                 .build();
 
-        HttpHeaders headers = new HttpHeaders();
+        HttpHeaders headers = customer.headers();
         headers.setContentType(MediaType.APPLICATION_JSON);
 
         HttpEntity<PaymentRequest> entity =

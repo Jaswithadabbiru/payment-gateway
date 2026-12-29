@@ -36,6 +36,9 @@ class AccountServiceTest {
     @Mock
     private TransferClaimRepository claims;
 
+    @Mock
+    private com.jaswitha.payment_gateway.security.CurrentUser user;
+
     @InjectMocks
     private AccountService accountService;
 
@@ -44,15 +47,17 @@ class AccountServiceTest {
 
     @BeforeEach
     void setup() {
+        when(user.id()).thenReturn(11L);
+        when(accountRepository.existsByIdAndOwnerId(1L, 11L)).thenReturn(true);
         sender = Account.builder()
-                .id(1L)
+                .ownerId(11L).id(1L)
                 .name("Alice")
                 .balance(new BigDecimal("1000"))
                 .currency("INR")
                 .build();
 
         receiver = Account.builder()
-                .id(2L)
+                .ownerId(22L).id(2L)
                 .name("Bob")
                 .balance(new BigDecimal("500"))
                 .currency("INR")
@@ -62,7 +67,7 @@ class AccountServiceTest {
     @Test
     void shouldTransferSuccessfully() {
 
-        when(claims.claim(anyString(), anyLong(), anyLong(), any())).thenReturn(true);
+        when(claims.claim(anyLong(), anyString(), anyLong(), anyLong(), any())).thenReturn(true);
 
         when(accountRepository.findLockedById(1L)).thenReturn(Optional.of(sender));
         when(accountRepository.findLockedById(2L)).thenReturn(Optional.of(receiver));
@@ -82,7 +87,7 @@ class AccountServiceTest {
     @Test
     void shouldThrowInsufficientBalance() {
 
-        when(claims.claim(anyString(), anyLong(), anyLong(), any())).thenReturn(true);
+        when(claims.claim(anyLong(), anyString(), anyLong(), anyLong(), any())).thenReturn(true);
 
         when(accountRepository.findLockedById(1L)).thenReturn(Optional.of(sender));
         when(accountRepository.findLockedById(2L)).thenReturn(Optional.of(receiver));
@@ -96,7 +101,7 @@ class AccountServiceTest {
     @Test
     void shouldThrowAccountNotFound() {
 
-        when(claims.claim(anyString(), anyLong(), anyLong(), any())).thenReturn(true);
+        when(claims.claim(anyLong(), anyString(), anyLong(), anyLong(), any())).thenReturn(true);
 
         when(accountRepository.findLockedById(1L)).thenReturn(Optional.empty());
 
@@ -109,7 +114,7 @@ class AccountServiceTest {
     @Test
     void shouldThrowCurrencyMismatch() {
 
-        when(claims.claim(anyString(), anyLong(), anyLong(), any())).thenReturn(true);
+        when(claims.claim(anyLong(), anyString(), anyLong(), anyLong(), any())).thenReturn(true);
 
         receiver.setCurrency("USD");
 
@@ -125,7 +130,7 @@ class AccountServiceTest {
     @Test
     void shouldThrowWhenExternalFails() {
 
-        when(claims.claim(anyString(), anyLong(), anyLong(), any())).thenReturn(true);
+        when(claims.claim(anyLong(), anyString(), anyLong(), anyLong(), any())).thenReturn(true);
 
         when(accountRepository.findLockedById(1L)).thenReturn(Optional.of(sender));
         when(accountRepository.findLockedById(2L)).thenReturn(Optional.of(receiver));

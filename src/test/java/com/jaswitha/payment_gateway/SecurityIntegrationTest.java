@@ -1,0 +1,146 @@
+package com.jaswitha.payment_gateway;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jaswitha.payment_gateway.security.TokenStore;
+import com.jaswitha.payment_gateway.service.ExternalBankService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+
+import java.net.URI;
+import java.net.http.*;
+import java.time.Duration;
+import java.util.*;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.*;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("test")
+class SecurityIntegrationTest {
+    @LocalServerPort int port;
+    @Autowired JdbcTemplate db;
+    @Autowired TokenStore tokens;
+    @Autowired ObjectMapper json;
+    @MockBean ExternalBankService bank;
+    private final HttpClient client = HttpClient.newHttpClient();
+    private final String name = UUID.randomUUID().toString();
+    private final String password = UUID.randomUUID().toString();
+
+    private HttpResponse<String> call(String path, String token, Object body, int expected) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .timeout(Duration.ofSeconds(15));
+        if (token != null) request.header("Authorization", "Bearer " + token);
+        if (body != null) request.header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
+        var response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).as(path).isEqualTo(expected);
+        return response;
+    }
+
+    private String registerAndLogin() throws Exception {
+        var credentials = Map.of("username", name, "password", password);
+        call("/auth/register", null, credentials, 201);
+        var response = call("/auth/login", null, credentials, 200);
+        assertThat(response.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
+        return json.readTree(response.body()).get("accessToken").asText();
+    }
+
+    private String token(TestCustomer c) {
+        return c.headers().getFirst("Authorization").substring(7);
+    }
+
+    private Map<String,Object> transfer(long a, long b) {
+        return Map.of("fromAccountId", a, "toAccountId", b, "amount", 10, "idempotencyKey", name);
+    }
+
+    @Test
+    void authenticationAndLogout() throws Exception {
+        String token = registerAndLogin();
+        assertThat(db.queryForObject("SELECT password_hash FROM gateway_users WHERE username=?",
+                String.class, name)).doesNotContain(password);
+        call("/auth/register", null, Map.of("username", name.toUpperCase(Locale.ROOT), "password", password), 409);
+        call("/auth/login", null, Map.of("username", name, "password", password + "x"), 401);
+        call("/auth/login", null, Map.of("username", name + "x", "password", password), 401);
+        call("/auth/logout", token, Map.of(), 204);
+        call("/accounts/1", token, null, 401);
+    }
+
+    @Test
+    void rejectInvalidCredentialsAndPrivilegeFields() throws Exception {
+        call("/auth/register", null, Map.of("username", name, "password", "short"), 400);
+        call("/auth/register", null, Map.of("username", name, "password", password, "role", "ADMIN"), 400);
+        call("/accounts/transfer", null, transfer(1,2), 401);
+        call("/accounts", "invalid", Map.of(), 401);
+        call("/auth/logout", null, Map.of(), 401);
+        verifyNoInteractions(bank);
+    }
+
+    @Test
+    void expiredOrDisabledSessionsCannotReadAccounts() throws Exception {
+        var c = TestCustomer.seed(db, tokens);
+        String path = "/accounts/" + c.account(db, 0);
+        call(path, token(c), null, 200);
+        db.update("UPDATE access_tokens SET expires_at=now() WHERE user_id=?", c.id());
+        call(path, token(c), null, 401);
+        var fresh = tokens.issue(c.id());
+        db.update("UPDATE gateway_users SET enabled=false WHERE id=?", c.id());
+        call(path, fresh, null, 401);
+    }
+
+    @Test
+    void accountCreationUsesOnlyAuthenticatedIdentityAndZeroBalance() throws Exception {
+        var token = registerAndLogin();
+        var body = new HashMap<String,Object>(Map.of("name","Alice", "currency","INR"));
+        var view = json.readTree(call("/accounts", token, body, 201).body());
+        assertThat(view.get("balance").decimalValue()).isZero();
+        assertThat(view.has("ownerId")).isFalse();
+        String path = "/accounts/" + view.get("id").asLong();
+        call(path, token, null, 200);
+        var other = token(TestCustomer.seed(db, tokens));
+        call(path, other, null, 404);
+        call("/accounts/999999999", other, null, 404);
+        call("/actuator/health", token, null, 403);
+        body.put("balance", 500);
+        call("/accounts", token, body, 400);
+        body.remove("balance");
+        body.put("ownerId", 1);
+        call("/accounts", token, body, 400);
+    }
+
+    @Test
+    void authorizeBeforeReplayAndIsolateKeysBetweenCustomers() throws Exception {
+        var alice = TestCustomer.seed(db, tokens);
+        var bob = TestCustomer.seed(db, tokens);
+        long a = alice.account(db,100), b = bob.account(db,50);
+        String path = "/accounts/transfer";
+        call(path, token(bob), transfer(a,b), 404);
+        verifyNoInteractions(bank);
+        call(path, token(alice), transfer(a,b), 200);
+        call(path, token(bob), transfer(a,b), 404);
+        call(path, token(alice), transfer(a,b), 200);
+        call(path, token(bob), transfer(b,a), 200);
+        verify(bank, times(2)).processPayment();
+        assertThat(db.queryForObject("SELECT count(*) FROM transfer_requests WHERE idempotency_key=?",
+                Integer.class, name)).isEqualTo(2);
+        assertThat(db.queryForObject("SELECT balance FROM accounts WHERE id=?", Integer.class,a)).isEqualTo(100);
+        assertThat(db.queryForObject("SELECT balance FROM accounts WHERE id=?", Integer.class,b)).isEqualTo(50);
+    }
+
+    @Test
+    void historicalAccountsAreFrozenInBothDirections() throws Exception {
+        var alice = TestCustomer.seed(db, tokens);
+        long a = alice.account(db,100);
+        long legacy = new TestCustomer(0, null).account(db, 40);
+        call("/accounts/" + legacy, token(alice), null, 404);
+        call("/accounts/transfer", token(alice), transfer(legacy,a), 404);
+        call("/accounts/transfer", token(alice), transfer(a,legacy), 404);
+        assertThat(db.queryForObject("SELECT count(*) FROM transfer_requests WHERE idempotency_key=?",
+                Integer.class, name)).isZero();
+        verifyNoInteractions(bank);
+    }
+}

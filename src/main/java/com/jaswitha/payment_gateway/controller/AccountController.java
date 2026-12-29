@@ -29,11 +29,21 @@ public class AccountController {
         return ResponseEntity.ok("Transfer successful");
     }
 
-    public record CreateAccountRequest(String name, BigDecimal balance, String currency) {}
+    public record CreateAccountRequest(String name, String currency) {}
+    public record AccountView(Long id, String name, BigDecimal balance, String currency) {
+        static AccountView of(Account account) {
+            return new AccountView(account.getId(), account.getName(), account.getBalance(), account.getCurrency());
+        }
+    }
 
     @PostMapping
-    public ResponseEntity<Account> createAccount(@RequestBody CreateAccountRequest request) {
-        return ResponseEntity.ok(accountService.createAccount(
-                request.name(), request.balance(), request.currency()));
+    public ResponseEntity<AccountView> createAccount(@RequestBody CreateAccountRequest request) {
+        return ResponseEntity.status(201).body(AccountView.of(
+                accountService.createAccount(request.name(), request.currency())));
+    }
+
+    @GetMapping("/{id}")
+    public AccountView account(@PathVariable Long id) {
+        return AccountView.of(accountService.getAccount(id));
     }
 }

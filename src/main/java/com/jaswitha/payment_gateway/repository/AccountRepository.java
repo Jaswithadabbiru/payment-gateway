@@ -10,4 +10,7 @@ import java.util.Optional;
 public interface AccountRepository extends JpaRepository<Account, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Account> findLockedById(Long id);
+
+    boolean existsByIdAndOwnerId(Long id, Long ownerId);
+    Optional<Account> findByIdAndOwnerId(Long id, Long ownerId);
 }

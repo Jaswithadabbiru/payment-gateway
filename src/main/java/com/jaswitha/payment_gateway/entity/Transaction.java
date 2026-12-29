@@ -18,6 +18,8 @@ public class Transaction {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    @Column(nullable = false, updatable = false)
+    private Long requestOwnerId;
 
     @Column(nullable = false)
     private Long accountId;

@@ -39,7 +39,7 @@ class PaymentGatewayApplicationTests {
                 SELECT count(*) FROM legacy.transactions WHERE idempotency_key='abc'
                 """, Integer.class)).isEqualTo(2);
         assertThatThrownBy(() -> sql.update("""
-                INSERT INTO legacy.transfer_requests VALUES ('abc', 3, 4, 10)
+                INSERT INTO legacy.transfer_requests VALUES ('abc', 3, 4, 10, 0)
                 """)).isInstanceOf(DuplicateKeyException.class);
     }
 

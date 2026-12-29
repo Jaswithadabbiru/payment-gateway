@@ -13,11 +13,11 @@ public class TransferClaimRepository {
     private final JdbcTemplate jdbc;
 
     /** True for the owner, false for a committed identical retry. Shares the JPA transaction. */
-    public boolean claim(String key, Long sender, Long receiver, BigDecimal amount) {
+    public boolean claim(long owner, String key, Long sender, Long receiver, BigDecimal amount) {
         int inserted = jdbc.update("""
-                INSERT INTO transfer_requests (idempotency_key, sender_id, receiver_id, amount)
-                VALUES (?, ?, ?, ?) ON CONFLICT (idempotency_key) DO NOTHING
-                """, key, sender, receiver, amount);
+                INSERT INTO transfer_requests (owner_id, idempotency_key, sender_id, receiver_id, amount)
+                VALUES (?, ?, ?, ?, ?) ON CONFLICT (owner_id, idempotency_key) DO NOTHING
+                """, owner, key, sender, receiver, amount);
         if (inserted == 1) {
             return true;
         }
@@ -25,8 +25,8 @@ public class TransferClaimRepository {
         // A separate READ COMMITTED statement sees the winner after the insert waited.
         Boolean matches = jdbc.queryForObject("""
                 SELECT sender_id = ? AND receiver_id = ? AND amount = ?
-                FROM transfer_requests WHERE idempotency_key = ?
-                """, Boolean.class, sender, receiver, amount, key);
+                FROM transfer_requests WHERE owner_id = ? AND idempotency_key = ?
+                """, Boolean.class, sender, receiver, amount, owner, key);
         if (!Boolean.TRUE.equals(matches)) {
             throw new IdempotencyConflictException();
         }

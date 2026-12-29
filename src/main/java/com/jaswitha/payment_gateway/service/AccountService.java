@@ -15,40 +15,37 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.List;
+import com.jaswitha.payment_gateway.security.CurrentUser;
 
 @Service
 @RequiredArgsConstructor
 public class AccountService {
 
+    private final CurrentUser user;
     private final AccountRepository accountRepository;
     private final TransactionRepository transactionRepository;
     private final TransferClaimRepository claims;
     private final ExternalBankService externalBankService;
 
     @Transactional
-    public Account createAccount(String name, BigDecimal balance, String currency) {
+    public Account createAccount(String name, String currency) {
         if (name == null || name.isBlank() || name.length() > 255
-                || currency == null || !currency.matches("[A-Z]{3}")
-                || !fitsMoney(balance) || balance.signum() < 0) {
+                || currency == null || !currency.matches("[A-Z]{3}")) {
             throw new IllegalArgumentException("Invalid account");
         }
         Account account = Account.builder()
                 .name(name)
-                .balance(balance)
+                .ownerId(user.id())
+                .balance(BigDecimal.ZERO)
                 .currency(currency)
                 .build();
 
         return accountRepository.save(account);
     }
 
-    public List<Account> getAllAccounts() {
-        return accountRepository.findAll();
-    }
-
-    @Transactional
-    public void deleteAccount(Long id) {
-        accountRepository.deleteById(id);
+    public Account getAccount(Long id) {
+        return accountRepository.findByIdAndOwnerId(id, user.id())
+                .orElseThrow(() -> new AccountNotFoundException("Account not found"));
     }
 
     private static boolean fitsMoney(BigDecimal value) {
@@ -62,7 +59,12 @@ public class AccountService {
                 || !fitsMoney(amount) || amount.signum() <= 0) {
             throw new IllegalArgumentException("Invalid transfer");
         }
-        if (!claims.claim(key, fromId, toId, amount)) {
+        long owner = user.id();
+        // Authorize even replay requests before touching the key namespace.
+        if (!accountRepository.existsByIdAndOwnerId(fromId, owner)) {
+            throw new AccountNotFoundException("Account not found");
+        }
+        if (!claims.claim(owner, key, fromId, toId, amount)) {
             return;
         }
 
@@ -71,6 +73,9 @@ public class AccountService {
         Account high = lock(Math.max(fromId, toId));
         Account sender = fromId < toId ? low : high;
         Account receiver = fromId < toId ? high : low;
+        if (sender.getOwnerId() != owner || receiver.getOwnerId() == 0L) {
+            throw new AccountNotFoundException("Account not found");
+        }
         if (!sender.getCurrency().equals(receiver.getCurrency())) {
             throw new IllegalArgumentException("Currency mismatch");
         }
@@ -87,8 +92,8 @@ public class AccountService {
         sender.setBalance(sender.getBalance().subtract(amount));
         receiver.setBalance(credited);
         // Managed account changes flush at commit.
-        recordLeg(fromId, amount, "DEBIT", key);
-        recordLeg(toId, amount, "CREDIT", key);
+        recordLeg(owner, fromId, amount, "DEBIT", key);
+        recordLeg(owner, toId, amount, "CREDIT", key);
     }
 
     private Account lock(Long id) {
@@ -96,9 +101,9 @@ public class AccountService {
                 .orElseThrow(() -> new AccountNotFoundException("Account not found"));
     }
 
-    private void recordLeg(Long id, BigDecimal amount, String type, String key) {
+    private void recordLeg(long owner, Long id, BigDecimal amount, String type, String key) {
         transactionRepository.save(Transaction.builder()
-                .accountId(id).amount(amount).type(type)
+                .requestOwnerId(owner).accountId(id).amount(amount).type(type)
                 .timestamp(LocalDateTime.now()).idempotencyKey(key).build());
     }
 }

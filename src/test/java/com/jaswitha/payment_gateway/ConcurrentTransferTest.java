@@ -1,7 +1,8 @@
 package com.jaswitha.payment_gateway;
 
 import com.jaswitha.payment_gateway.dto.PaymentRequest;
-import com.jaswitha.payment_gateway.service.AccountService;
+import com.jaswitha.payment_gateway.security.TokenStore;
+import org.springframework.http.HttpEntity;
 import com.jaswitha.payment_gateway.service.ExternalBankService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,7 +27,8 @@ import static org.mockito.Mockito.*;
 class ConcurrentTransferTest {
     @Autowired TestRestTemplate http;
     @Autowired JdbcTemplate sql;
-    @Autowired AccountService accounts;
+    @Autowired TokenStore tokens;
+    TestCustomer customer;
     @MockBean ExternalBankService bank;
 
     private final String key = UUID.randomUUID().toString();
@@ -34,8 +36,9 @@ class ConcurrentTransferTest {
 
     @BeforeEach
     void seed() {
-        a = accounts.createAccount("A", new BigDecimal("100"), "INR").getId();
-        b = accounts.createAccount("B", new BigDecimal("50"), "INR").getId();
+        customer = TestCustomer.seed(sql, tokens);
+        a = customer.account(sql, 100);
+        b = customer.account(sql, 50);
     }
 
     private PaymentRequest payment(String k, String amount) {
@@ -44,7 +47,7 @@ class ConcurrentTransferTest {
     }
 
     private int post(PaymentRequest request) {
-        return http.postForEntity("/accounts/transfer", request, String.class).getStatusCode().value();
+        return http.postForEntity("/accounts/transfer", new HttpEntity<>(request, customer.headers()), String.class).getStatusCode().value();
     }
 
     private List<Integer> race(List<PaymentRequest> requests) throws Exception {

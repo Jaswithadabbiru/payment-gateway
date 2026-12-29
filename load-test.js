@@ -7,19 +7,21 @@ export let options = {
 };
 
 export default function () {
+  if (!__ENV.ACCESS_TOKEN || !__ENV.FROM_ID || !__ENV.TO_ID) throw new Error("Set ACCESS_TOKEN, FROM_ID and TO_ID");
 
   const uniqueKey =
     `${Date.now()}-${Math.random()}-${__VU}-${__ITER}`;
 
   const payload = JSON.stringify({
-    fromAccountId: 1,
-    toAccountId: 2,
+    fromAccountId: Number(__ENV.FROM_ID),
+    toAccountId: Number(__ENV.TO_ID),
     amount: 10,
     idempotencyKey: uniqueKey
   });
 
   const params = {
     headers: {
+      Authorization: 'Bearer ' + __ENV.ACCESS_TOKEN,
       'Content-Type': 'application/json',
     },
   };
